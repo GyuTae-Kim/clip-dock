@@ -14,26 +14,38 @@
         <p data-i18n="brand"></p>
         <h1 data-i18n="stream_download"></h1>
       </div>
-      <span id="kind" class="format" hidden></span>
     </header>
     <div class="job-body">
-      <h2 id="title" dir="auto" data-i18n="checking_video"></h2>
-      <p id="site" class="muted"></p>
-      <div id="options" class="options" hidden>
-        <label for="quality" data-i18n="quality"></label>
-        <select id="quality"></select>
-        <label for="audio" id="audio-label" hidden data-i18n="audio"></label>
-        <select id="audio" hidden></select>
+      <div class="job-video">
+        <div>
+          <h2 id="title" dir="auto" data-i18n="checking_video"></h2>
+          <p id="site" class="muted"></p>
+        </div>
+        <span id="kind" class="format" hidden></span>
       </div>
-      <div class="progress-box">
-        <p id="status" class="status" role="status" data-i18n="loading_playlist"></p>
+      <div id="options" class="options" hidden>
+        <div class="option">
+          <label for="quality" data-i18n="quality"></label>
+          <select id="quality"></select>
+        </div>
+        <div id="audio-field" class="option" hidden>
+          <label for="audio" data-i18n="audio"></label>
+          <select id="audio"></select>
+        </div>
+      </div>
+      <div id="progress-box" class="progress-box">
+        <div class="progress-header">
+          <p id="status" class="status" role="status" data-i18n="loading_playlist"></p>
+          <span id="progress-value" aria-hidden="true" hidden></span>
+        </div>
         <progress id="progress" max="1" data-i18n-label="save_progress"></progress>
         <p id="detail" class="detail" data-i18n="checking_segments"></p>
       </div>
       <div class="job-actions">
         <button id="retry" type="button" hidden data-i18n="reopen_playlist"></button>
         <button id="cancel" type="button" hidden data-i18n="cancel"></button>
-        <button id="save" class="save" type="button" disabled data-i18n="save_mp4"></button>
+        <button id="downloads" class="save" type="button" hidden data-i18n="chrome_downloads"></button>
+        <button id="save" class="save" type="button" disabled hidden data-i18n="save_mp4"></button>
       </div>
     </div>
   </main>

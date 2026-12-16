@@ -1,8 +1,9 @@
+import { t } from './i18n.js';
 import { BlobSource, Input, MATROSKA, MP4 } from './vendor/mediabunny.min.mjs';
 import { manifestText, resolveUrl } from './stream-network.js';
 
 const MAX_SEGMENTS = 250_000;
-const unsupportedAddressing = '이 DASH 트랙의 조각 주소 형식을 지원하지 않습니다.';
+const unsupportedAddressing = t('dash_addressing');
 
 const children = (node, name) => Array.from(node?.children || []).filter(child => child.localName === name);
 const child = (node, name) => children(node, name)[0];
@@ -19,7 +20,7 @@ function number(value, fallback, min = 0) {
   if (value == null) return fallback;
   const parsed = Number(value);
   if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed < min) {
-    throw new Error('DASH 재생목록에 유효하지 않은 조각 번호가 있습니다.');
+    throw new Error(t('dash_segment_number'));
   }
   return parsed;
 }
@@ -28,7 +29,7 @@ function byteRange(value) {
   if (!value) return null;
   const match = /^(\d+)-(\d+)$/.exec(value);
   if (!match || !Number.isSafeInteger(Number(match[2])) || Number(match[2]) < Number(match[1])) {
-    throw new Error('DASH 재생목록의 바이트 범위가 올바르지 않습니다.');
+    throw new Error(t('dash_invalid_range'));
   }
   return value;
 }
@@ -58,7 +59,7 @@ function templatePlan(nodes, base, representation, periodDuration) {
   function add(time) {
     if (index > last) return;
     if (segments.length >= MAX_SEGMENTS || !Number.isSafeInteger(time) || !Number.isSafeInteger(index)) {
-      throw new Error('DASH 재생목록의 조각 범위가 너무 큽니다.');
+      throw new Error(t('dash_range_too_large'));
     }
     segments.push({ url: address(media, { ...values, Time: time, Number: index }, base), range: null });
     index++;
@@ -87,7 +88,7 @@ function templatePlan(nodes, base, representation, periodDuration) {
     if (!Number.isFinite(count) || count <= 0 || count > MAX_SEGMENTS) throw new Error(unsupportedAddressing);
     for (let i = 0; i < count; i++) add(i * duration);
   }
-  if (segments.length <= Number(Boolean(init))) throw new Error('DASH 재생목록에 다운로드할 조각이 없습니다.');
+  if (segments.length <= Number(Boolean(init))) throw new Error(t('dash_empty'));
   return { segments, offset: offset / timescale };
 }
 
@@ -110,14 +111,14 @@ function offsetSeconds(nodes) {
 
 export async function openDash(url, request) {
   const { text, url: finalUrl } = await manifestText(url, request);
-  if (/<!DOCTYPE\b/i.test(text)) throw new Error('지원하지 않는 DASH XML 선언입니다.');
+  if (/<!DOCTYPE\b/i.test(text)) throw new Error(t('dash_xml'));
   const mpd = new DOMParser().parseFromString(text, 'application/xml').documentElement;
-  if (mpd.localName !== 'MPD') throw new Error('올바른 DASH 재생목록을 받지 못했습니다.');
+  if (mpd.localName !== 'MPD') throw new Error(t('dash_invalid'));
   if (attr(mpd, 'type') === 'dynamic') {
-    throw new Error('실시간 DASH입니다. 모든 조각이 확정된 다시보기 영상에서 저장할 수 있습니다.');
+    throw new Error(t('dash_live'));
   }
   const periods = children(mpd, 'Period');
-  if (periods.length !== 1) throw new Error('여러 Period로 구성된 DASH는 이 버전에서 지원하지 않습니다.');
+  if (periods.length !== 1) throw new Error(t('dash_multi_period'));
   const period = periods[0];
   const periodDuration = isoSeconds(attr(period, 'duration')) || isoSeconds(attr(mpd, 'mediaPresentationDuration'));
   const video = [];
@@ -164,10 +165,10 @@ export async function openDash(url, request) {
       }
     }
   }
-  if (protectedTrack) throw new Error('콘텐츠 보호가 표시된 DASH 스트림은 지원하지 않습니다.');
-  if (!video.length) throw planError || new Error('DASH에서 저장할 동영상 트랙을 찾지 못했습니다.');
+  if (protectedTrack) throw new Error(t('dash_protected'));
+  if (!video.length) throw planError || new Error(t('dash_no_video'));
   if (!audio.length && hasAudio) {
-    throw planError || new Error('DASH 음성 트랙을 불러올 수 없습니다.');
+    throw planError || new Error(t('dash_audio_failed'));
   }
   video.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
   audio.sort((a, b) => b.bandwidth - a.bandwidth);
@@ -177,17 +178,17 @@ export async function openDash(url, request) {
 async function appendSegment(segment, writable, request) {
   const range = segment.range;
   const response = await request(segment.url, { headers: range ? { Range: 'bytes=' + range } : {} }, true);
-  if (!response.ok || !response.body) throw new Error('조각을 받을 수 없습니다 (HTTP ' + response.status + ').');
+  if (!response.ok || !response.body) throw new Error(t('segment_http_error', response.status));
   const [, receivedRange, total] = /^bytes (\d+-\d+)\/(\d+|\*)$/i.exec(response.headers.get('content-range') || '') || [];
   if (range ? response.status !== 206 || receivedRange !== range || (segment.total && Number(total) !== segment.total)
     : response.status === 206) {
     response.body.cancel().catch(() => {});
-    throw new Error('서버가 요청한 바이트 범위를 보내지 않았습니다.');
+    throw new Error(t('server_missing_range'));
   }
   const mime = response.headers.get('content-type') || '';
   if (/^(?:text\/html|application\/json|text\/xml)/i.test(mime)) {
     response.body.cancel().catch(() => {});
-    throw new Error('동영상 대신 오류 페이지가 반환되었습니다.');
+    throw new Error(t('server_error_page'));
   }
   let length = segment.length;
   if (range) {
@@ -205,7 +206,7 @@ async function appendSegment(segment, writable, request) {
       controller.enqueue(chunk);
     },
   })).pipeTo(writable, { preventClose: true });
-  if (received !== length) throw new Error('서버가 보낸 조각의 바이트 수가 일치하지 않습니다.');
+  if (received !== length) throw new Error(t('segment_size_mismatch'));
 }
 
 export async function downloadDashTrack(plan, directory, type, request, signal, onSegment) {
@@ -225,11 +226,11 @@ export async function downloadDashTrack(plan, directory, type, request, signal, 
   const input = new Input({ source: new BlobSource(await handle.getFile()), formats: [MP4, MATROSKA] });
   try {
     const track = type === 'video' ? await input.getPrimaryVideoTrack() : await input.getPrimaryAudioTrack();
-    if (!track) throw new Error('조각에서 ' + (type === 'video' ? '영상' : '음성') + ' 트랙을 찾지 못했습니다.');
+    if (!track) throw new Error(type === 'video' ? t('segment_no_video') : t('segment_no_audio'));
     if (plan.expectedDuration) {
       const [start, end] = await Promise.all([track.getFirstTimestamp(), track.computeDuration()]);
       if (Math.abs(end - start - plan.expectedDuration) > 0.5) {
-        throw new Error('받은 파일의 재생 길이가 플레이어에서 확인한 전체 길이와 다릅니다.');
+        throw new Error(t('video_duration_mismatch'));
       }
     }
     return { input, track, offset: plan.offset };

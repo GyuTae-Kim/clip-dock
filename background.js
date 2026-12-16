@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { fileName, httpUrl, labelFromUrl, mediaInfo } from './media.js';
 
 const queues = new Map();
@@ -26,7 +27,7 @@ function writeState(key, state) {
 }
 
 function reportError(error) {
-  console.warn('클립 도크', error.message);
+  console.warn('Clip Dock', error.message);
 }
 
 chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId }) => {
@@ -136,7 +137,7 @@ function candidates(state, title) {
       Number(b.source === 'element') - Number(a.source === 'element'))
     .map(item => {
       const url = httpUrl(item.url);
-      const label = url ? labelFromUrl(url) : '플레이어 내부 동영상';
+      const label = url ? labelFromUrl(url) : t('player_video');
       const safeName = item.source === 'element' || ['hls', 'dash'].includes(item.kind) ? title : label;
       return { ...item, label, hostname: url?.hostname || '', filename: fileName(safeName, item.ext) };
     });
@@ -212,9 +213,9 @@ async function openJob(tabId, title, data) {
   let jobTab;
   try {
     const source = await chrome.tabs.get(tabId);
-    if (source.incognito !== privateContext) throw new Error('동영상이 열린 Chrome 모드에서 다운로드를 시작해 주세요.');
+    if (source.incognito !== privateContext) throw new Error(t('download_wrong_context'));
     jobTab = await chrome.tabs.create({ url: 'about:blank', windowId: source.windowId, index: source.index + 1 });
-    if (jobTab.incognito !== privateContext) throw new Error('동영상이 열린 Chrome 모드에서 다운로드 창을 열 수 없습니다.');
+    if (jobTab.incognito !== privateContext) throw new Error(t('job_wrong_context'));
     await chrome.storage.session.set({ [scope + 'job-tab-' + jobTab.id]: id });
     await chrome.tabs.update(jobTab.id, { url: chrome.runtime.getURL('job.html#' + id) });
   } catch (error) {
@@ -245,7 +246,7 @@ async function openPlaybackCopy(id, playback, jobTabId, embedded) {
   const url = httpUrl(playback.pageUrl);
   if (!url || httpUrl(source.url)?.href !== url.href ||
       source.incognito !== privateContext || owner.incognito !== privateContext) {
-    throw new Error('원본 영상과 같은 Chrome 모드에서 재생 탭을 열 수 없습니다.');
+    throw new Error(t('open_playback_wrong_context'));
   }
   const frameUrl = embedded && !playback.topFrame ? httpUrl(playback.frameUrl) : null;
   const directFrame = frameUrl?.origin === url.origin;
@@ -253,7 +254,7 @@ async function openPlaybackCopy(id, playback, jobTabId, embedded) {
   const tab = await chrome.tabs.create({ url: 'about:blank', windowId: source.windowId, active: false });
   const key = scope + 'copy-' + id;
   try {
-    if (tab.incognito !== privateContext) throw new Error('원본과 다른 Chrome 모드에 재생 탭이 열렸습니다.');
+    if (tab.incognito !== privateContext) throw new Error(t('playback_tab_wrong_context'));
     await chrome.storage.session.set({ [key]: { tabId: tab.id, url: destination } });
     await chrome.tabs.get(jobTabId);
     await chrome.tabs.update(tab.id, { muted: true, url: destination });
@@ -284,20 +285,20 @@ async function dispatch(message, sender) {
     await storeFrame(message, sender);
     return {};
   }
-  if (!sender.url?.startsWith(extensionOrigin)) throw new Error('요청을 처리할 수 없습니다.');
-  if (sender.tab && sender.tab.incognito !== privateContext) throw new Error('동영상이 열린 Chrome 모드에서 실행해 주세요.');
+  if (!sender.url?.startsWith(extensionOrigin)) throw new Error(t('request_failed'));
+  if (sender.tab && sender.tab.incognito !== privateContext) throw new Error(t('use_source_context'));
   if (['get-job', 'open-copy', 'focus-copy', 'close-copy'].includes(message.type)) {
     const id = message.id;
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) {
-      throw new Error('동영상 탭에서 다시 다운로드를 열어 주세요.');
+      throw new Error(t('reopen_from_video_tab'));
     }
     const key = scope + 'job-' + id;
     const job = (await chrome.storage.session.get(key))[key];
-    if (!job) throw new Error('동영상 탭에서 다시 다운로드를 열어 주세요.');
+    if (!job) throw new Error(t('reopen_from_video_tab'));
     if (message.type !== 'get-job') {
       const owner = scope + 'job-tab-' + sender.tab?.id;
       if ((await chrome.storage.session.get(owner))[owner] !== id || !job.playback) {
-        throw new Error('다운로드 탭을 확인할 수 없습니다.');
+        throw new Error(t('download_tab_missing'));
       }
       if (message.type === 'open-copy') return openPlaybackCopy(id, job.playback, sender.tab.id, message.embedded === true);
       if (message.type === 'focus-copy') return focusPlaybackCopy(id, sender.tab.id, message.activate === true);
@@ -309,14 +310,14 @@ async function dispatch(message, sender) {
     return { ...job, autoStart };
   }
   const tabId = message.tabId;
-  if (!Number.isInteger(tabId)) throw new Error('동영상이 열린 탭을 찾을 수 없습니다.');
+  if (!Number.isInteger(tabId)) throw new Error(t('video_tab_missing'));
   if (message.type === 'rescan') {
     const frames = await chrome.webNavigation.getAllFrames({ tabId });
     await Promise.allSettled((frames || []).map(({ frameId }) =>
       chrome.tabs.sendMessage(tabId, { type: 'rescan' }, { frameId })));
   }
   const [tab, state] = await Promise.all([chrome.tabs.get(tabId), inTab(tabId, readState)]);
-  if (tab.incognito !== privateContext) throw new Error('동영상이 열린 Chrome 모드에서 실행해 주세요.');
+  if (tab.incognito !== privateContext) throw new Error(t('use_source_context'));
   const supported = Boolean(httpUrl(tab.url));
   const title = tab.title || '';
   const items = supported ? candidates(state, title) : [];
@@ -335,20 +336,20 @@ async function dispatch(message, sender) {
     };
   }
   const item = items.find(candidate => candidate.url === message.id);
-  if (message.type !== 'download' || !item) throw new Error('현재 목록에서 이 동영상을 찾을 수 없습니다.');
+  if (message.type !== 'download' || !item) throw new Error(t('video_missing'));
   if (item.kind === 'file') {
     await chrome.downloads.download({
       url: item.url,
       ...(item.ext ? { filename: item.filename } : {}),
       conflictAction: 'uniquify',
     });
-    return { notice: 'Chrome 다운로드에 추가했습니다.' };
+    return { notice: t('added_download') };
   }
   if (item.kind === 'blob') {
     const target = item.documentId ? { documentId: item.documentId } : { frameId: item.frameId };
     const result = await chrome.tabs.sendMessage(tabId, { type: 'save-blob', url: item.url, filename: fileName(title) }, target);
-    if (!result?.ok) throw new Error(result?.error || '플레이어의 파일을 열 수 없습니다.');
-    if (!result.stream) return { notice: 'Chrome 다운로드에 추가했습니다.' };
+    if (!result?.ok) throw new Error(result?.error || t('player_file_failed'));
+    if (!result.stream) return { notice: t('added_download') };
 
     const current = await inTab(tabId, readState);
     const alternatives = await streamAlternatives(tabId, item, candidates(current, title));
@@ -358,17 +359,17 @@ async function dispatch(message, sender) {
     } : null;
     if (!alternatives.length && !tracks && !playback) {
       const details = {
-        pending: ['BUFFER', '재생에 필요한 일부 조각만 확인되었습니다.'],
-        untracked: ['ORIGIN', '재생되는 조각의 원본 주소를 확인하지 못했습니다.'],
-        source: ['SOURCE', '플레이어에 연결된 원본 스트림 주소를 찾지 못했습니다.'],
+        pending: ['BUFFER', t('some_segments')],
+        untracked: ['ORIGIN', t('missing_segment_urls')],
+        source: ['SOURCE', t('missing_stream_url')],
       };
-      const [code, message] = details[result.reason] || ['PLAN', '전체 동영상 조각을 확인하지 못했습니다.'];
+      const [code, message] = details[result.reason] || ['PLAN', t('missing_full_segments')];
       const version = chrome.runtime.getManifest().version.replaceAll('.', '');
       const frame = item.frameId === 0 ? 'T' : 'I';
-      throw new Error(message + ' 진단 코드 CD-' + version + '-' + code + '-' + frame + Number(current.sawFragments));
+      throw new Error(t('diagnostic_message', message, 'CD-' + version + '-' + code + '-' + frame + Number(current.sawFragments)));
     }
     await openJob(tabId, title, { url: tab.url, kind: 'blob', automatic: true, alternatives, tracks, playback });
-    return { notice: '동영상 조각을 모아 저장을 시작했습니다.' };
+    return { notice: t('collecting_segments') };
   }
   await openJob(tabId, title, { url: item.url, kind: item.kind });
   return {};

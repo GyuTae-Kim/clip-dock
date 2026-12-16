@@ -1,3 +1,4 @@
+import { localizePage, t } from './i18n.js';
 import { downloadDashTrack, openDash } from './dash.js';
 import { describeHls, openHls } from './hls.js';
 import { automaticDownload } from './automatic.js';
@@ -5,6 +6,8 @@ import { saveBuffered } from './buffered.js';
 import { fileName } from './media.js';
 import { writeMovie } from './mux.js';
 import { makeFetch } from './stream-network.js';
+
+localizePage();
 
 const ui = Object.fromEntries(['kind', 'title', 'site', 'options', 'quality', 'audio', 'audio-label', 'status', 'progress',
   'detail', 'retry', 'cancel', 'save'].map(id => [id, document.getElementById(id)]));
@@ -28,7 +31,7 @@ function state(status, detail = '', progress = null, error = false) {
 }
 
 function qualityLabel(height, bandwidth) {
-  return [height ? height + 'p' : '원본 화질', bandwidth ? (bandwidth / 1e6).toFixed(2) + ' Mbps' : ''].filter(Boolean).join(' · ');
+  return [height ? height + 'p' : t('original_quality'), bandwidth ? (bandwidth / 1e6).toFixed(2) + ' Mbps' : ''].filter(Boolean).join(' · ');
 }
 
 function populate(select, values, label) {
@@ -47,7 +50,7 @@ function audioChoices() {
 function updateAudio() {
   const choices = audioChoices();
   populate(ui.audio, choices, ({ language, bandwidth }, index) => [
-    language && language !== 'und' ? language : '기본 음성 ' + (index + 1),
+    language && language !== 'und' ? language : t('default_audio', index + 1),
     bandwidth ? Math.round(bandwidth / 1000) + ' kbps' : '',
   ].filter(Boolean).join(' · '));
   ui['audio-label'].hidden = choices.length === 0;
@@ -62,8 +65,8 @@ function requestFor(signal) {
 
 async function primaryStream(alternatives, request) {
   if (alternatives.length === 1) return alternatives[0];
-  if (!alternatives.length) throw new Error('이 플레이어에서 재생목록을 찾지 못했습니다.');
-  if (alternatives.length > 12) throw new Error('이 플레이어에 재생목록이 여러 개 있어 현재 영상의 원본을 특정할 수 없습니다.');
+  if (!alternatives.length) throw new Error(t('no_player_playlist'));
+  if (alternatives.length > 12) throw new Error(t('ambiguous_playlist'));
   const resolved = await Promise.allSettled(alternatives.map(async stream =>
     stream.kind === 'hls' ? { ...stream, ...await describeHls(stream.url, request) } : stream));
   const choices = resolved.filter(result => result.status === 'fulfilled').map(result => result.value);
@@ -71,15 +74,15 @@ async function primaryStream(alternatives, request) {
   const roots = choices.filter(choice => !children.has(choice.url) && !children.has(choice.loaded?.url));
   if (roots.length === 1) return roots[0];
   if (!roots.length) throw resolved.find(result => result.status === 'rejected')?.reason ||
-    new Error('이 플레이어의 재생목록을 열 수 없습니다.');
-  throw new Error('이 플레이어에 재생목록이 여러 개 있어 현재 영상의 원본을 특정할 수 없습니다.');
+    new Error(t('player_playlist_failed'));
+  throw new Error(t('ambiguous_playlist'));
 }
 
 async function openProfile(source, request) {
   if (source.kind !== 'hls') return openDash(source.url, request);
   hls = openHls(source.url, request, source.loaded);
   const [videos, audio] = await Promise.all([hls.getVideoTracks(), hls.getAudioTracks()]);
-  if (!videos.length) throw new Error('재생목록에 동영상 트랙이 없습니다.');
+  if (!videos.length) throw new Error(t('no_video_track'));
   const video = await Promise.all(videos.map(async track => ({
     track,
     height: await track.getDisplayHeight(),
@@ -110,7 +113,7 @@ async function prepare() {
   ui.save.disabled = true;
   ui.retry.hidden = true;
   ui.options.hidden = true;
-  state('재생목록을 불러오는 중…', '동영상 조각과 트랙 정보를 확인하고 있습니다.');
+  state(t('loading_playlist'), t('checking_segments'));
   try {
     const request = requestFor(controller.signal);
     let kind = job.kind;
@@ -130,16 +133,16 @@ async function prepare() {
       profile = await openProfile(job, request);
     }
     inputKind = kind;
-    ui.kind.textContent = kind === 'mse' || kind === 'buffer' ? '플레이어 조각' : kind.toUpperCase();
+    ui.kind.textContent = kind === 'mse' || kind === 'buffer' ? t('player_segments') : kind.toUpperCase();
     populate(ui.quality, profile.video, ({ height, bandwidth }) => qualityLabel(height, bandwidth));
     updateAudio();
     ui.options.hidden = job.automatic;
     ui.save.hidden = job.automatic;
     ui.save.disabled = false;
-    state('저장할 준비가 됐습니다.', '선택한 화질의 조각을 모아 MP4 한 파일로 저장합니다.', false);
+    state(t('ready_to_save'), t('save_quality_detail'), false);
     return true;
   } catch (error) {
-    state('재생목록을 열 수 없습니다.', error.message, false, true);
+    state(t('playlist_open_failed'), error.message, false, true);
     ui.retry.hidden = false;
     return false;
   }
@@ -156,7 +159,7 @@ async function saveHls(file, video, audio) {
   await writeMovie(tracks, file, signal, time => {
     if (performance.now() - lastUpdate < 200) return;
     lastUpdate = performance.now();
-    state('조각을 받아 MP4로 합치는 중…', '읽은 조각 요청 ' + segmentRequests.size + '개',
+    state(t('combining_mp4'), t('segment_requests', segmentRequests.size),
       duration ? Math.min(0.99, Math.max(0, time / duration)) : null);
   });
 }
@@ -180,7 +183,7 @@ async function saveTracks(file, video, audio) {
     let failed;
     const onSegment = () => {
       received++;
-      state('동영상 조각을 받는 중…', received + ' / ' + total + '개 조각', received / total * 0.9);
+      state(t('receiving_segments'), t('received_progress', received, total), received / total * 0.9);
     };
     try {
       const tasks = [video, audio].map((plan, index) => plan &&
@@ -192,7 +195,7 @@ async function saveTracks(file, video, audio) {
           }));
       await Promise.all(tasks);
       if (failed) throw failed;
-      state('영상과 음성을 합치는 중…', total + '개 조각 수신 완료', 0.93);
+      state(t('combining_av'), t('segments_received', total), 0.93);
       const tracks = inputs.filter(Boolean);
       if (!audio) {
         const embedded = await inputs[0].input.getPrimaryAudioTrack();
@@ -216,12 +219,12 @@ async function save() {
     try {
       file = await showSaveFilePicker({
         suggestedName: filename,
-        types: [{ description: 'MP4 동영상', accept: { 'video/mp4': ['.mp4'] } }],
+        types: [{ description: t('mp4_video'), accept: { 'video/mp4': ['.mp4'] } }],
       });
     } catch (error) {
       saving = false;
       ui.save.disabled = false;
-      if (error.name !== 'AbortError') state('저장 위치를 열 수 없습니다.', error.message, false, true);
+      if (error.name !== 'AbortError') state(t('save_location_failed'), error.message, false, true);
       return;
     }
   }
@@ -229,7 +232,7 @@ async function save() {
   ui.audio.disabled = true;
   ui.cancel.hidden = false;
   segmentRequests = new Set();
-  state('동영상 조각을 받는 중…', '파일이 저장될 때까지 이 탭을 열어 두세요.');
+  state(t('receiving_segments'), t('keep_download_tab_open'));
   let canceled = false;
   const cancel = () => {
     canceled = true;
@@ -243,10 +246,10 @@ async function save() {
     const video = selectedVideo();
     const audio = audioChoices()[Number(ui.audio.value)];
     const writeBuffer = target => saveBuffered(id, job.playback, target, controller.signal,
-      ({ duration, covered }) => state('플레이어에서 원본 조각을 받는 중…',
-        duration ? Math.floor(covered) + ' / ' + Math.ceil(duration) + '초' : '원본 탭을 열어 두세요.',
+      ({ duration, covered }) => state(t('receiving_player_segments'),
+        duration ? t('time_progress', Math.floor(covered), Math.ceil(duration)) : t('keep_source_tab_open'),
         duration ? Math.min(0.9, covered / duration * 0.9) : null),
-      () => state('영상과 음성 조각을 합치는 중…', '', 0.93));
+      () => state(t('combining_av_segments'), '', 0.93));
     const write = async target => {
       if (inputKind === 'buffer') {
         await writeBuffer(target);
@@ -260,7 +263,7 @@ async function save() {
         if (controller.signal.aborted || (!job.tracks && !job.playback)) throw error;
         hls?.dispose();
         hls = undefined;
-        ui.kind.textContent = '플레이어 조각';
+        ui.kind.textContent = t('player_segments');
         if (job.tracks && inputKind !== 'mse') {
           const replay = replayProfile();
           try {
@@ -275,13 +278,13 @@ async function save() {
     };
     if (job.automatic) {
       await automaticDownload(id, filename, controller.signal, write,
-        () => state('Chrome에서 파일을 저장하는 중…', filename));
+        () => state(t('chrome_saving'), filename));
     } else {
       await write(file);
     }
-    state('저장 완료', file?.name || filename, 1);
+    state(t('save_complete'), file?.name || filename, 1);
   } catch (error) {
-    state(canceled ? '저장을 취소했습니다.' : '동영상을 저장할 수 없습니다.',
+    state(canceled ? t('save_canceled') : t('save_failed'),
       canceled ? '' : error.message, false, !canceled);
     controller.abort();
     hls?.dispose();
@@ -306,20 +309,20 @@ ui.retry.addEventListener('click', async () => {
 });
 try {
   const response = await chrome.runtime.sendMessage({ type: 'get-job', id });
-  if (!response?.ok) throw new Error(response?.error || '다운로드 대상을 열 수 없습니다.');
+  if (!response?.ok) throw new Error(response?.error || t('job_open_failed'));
   job = response;
-  ui.title.textContent = job.title || '동영상';
+  ui.title.textContent = job.title || t('video');
   ui.site.textContent = new URL(job.url).hostname;
   ui.kind.textContent = job.kind.toUpperCase();
   ui.kind.hidden = false;
   ui.save.hidden = job.automatic;
   if (job.automatic && !job.autoStart) {
-    state('다운로드를 다시 시작할 수 있습니다.', '', false);
-    ui.retry.textContent = '다시 다운로드';
+    state(t('download_can_restart'), '', false);
+    ui.retry.textContent = t('redownload');
     ui.retry.hidden = false;
   } else if (await prepare() && job.autoStart) {
     await save();
   }
 } catch (error) {
-  state('다운로드 대상을 열 수 없습니다.', error.message, false, true);
+  state(t('job_open_failed'), error.message, false, true);
 }

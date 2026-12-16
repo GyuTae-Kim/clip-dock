@@ -2,6 +2,8 @@
 
 Chrome 탭에서 원본 동영상 파일이나 HLS·DASH 재생목록을 찾아 저장하는 확장 프로그램입니다. 스트림을 선택하면 재생목록에 있는 조각을 순서대로 받아 영상과 음성을 재인코딩 없이 MP4 하나로 합칩니다.
 
+[도움말과 예제 영상](https://gyutae-kim.github.io/clip-dock/) · [개인정보 처리 안내](https://gyutae-kim.github.io/clip-dock/privacy.html)
+
 ## 설치
 
 1. Chrome 주소창에 `chrome://extensions`를 입력합니다.
@@ -21,6 +23,7 @@ Chrome 탭에서 원본 동영상 파일이나 HLS·DASH 재생목록을 찾아 
 
 ## 지원 범위
 
+- 본인이 제작했거나 저장 권한을 받은 영상에 사용하세요. YouTube 동영상 다운로드는 지원하지 않습니다.
 - iframe과 플레이어 내부의 동영상 요소, 확장자가 없는 주소의 HLS·DASH 응답, 일반 파일을 찾습니다.
 - 완료된 HLS 재생목록의 MPEG-TS와 fMP4, 바이트 범위 조각, 분리된 음성 트랙을 처리합니다.
 - 정적 단일 Period DASH의 `SegmentTemplate`, `SegmentList`, 한 파일로 제공되는 `SegmentBase` 주소를 처리합니다.
@@ -30,3 +33,7 @@ Chrome 탭에서 원본 동영상 파일이나 HLS·DASH 재생목록을 찾아 
 ## 포함된 라이브러리
 
 Mediabunny 1.66.8 배포본을 포함합니다. 수정 없이 사용했으며, 라이선스는 [MPL 2.0](vendor/mediabunny-LICENSE.txt)입니다. 해당 버전의 소스는 [npm 배포 파일](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz)에서 확인할 수 있습니다.
+
+## Chrome 웹스토어 준비
+
+[스토어 소개 초안, 권한 설명과 제출 파일 생성 방법](store/README.md)을 참고하세요.

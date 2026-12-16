@@ -10,6 +10,7 @@ const videoTypes = new Map([
 const hlsTypes = new Set([
   'application/vnd.apple.mpegurl', 'application/x-mpegurl', 'audio/mpegurl', 'audio/x-mpegurl',
 ]);
+const youtubeHosts = ['youtube.com', 'youtu.be', 'youtube-nocookie.com', 'youtubeeducation.com'];
 
 export function httpUrl(value, base) {
   try {
@@ -24,7 +25,18 @@ export function httpUrl(value, base) {
   }
 }
 
+export function isYouTubeUrl(url) {
+  if (!url) return false;
+  const hostname = url.hostname.replace(/\.$/, '');
+  if (youtubeHosts.some(host => hostname === host || hostname.endsWith('.' + host))) return true;
+  if (hostname === 'googlevideo.com' || hostname.endsWith('.googlevideo.com')) {
+    return /^(?:youtube(?:[_-]|$)|yt_live_broadcast$)/i.test(url.searchParams.get('source') || '');
+  }
+  return false;
+}
+
 export function mediaInfo(url, contentType = '', source = 'network', size = 0) {
+  if (isYouTubeUrl(url)) return null;
   const mime = contentType.split(';', 1)[0].trim().toLowerCase();
   const path = url.pathname.toLowerCase();
   if (path.endsWith('.m3u8') || hlsTypes.has(mime)) return { kind: 'hls', ext: 'm3u8' };

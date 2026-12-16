@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { fileName, httpUrl, labelFromUrl, mediaInfo } from './media.js';
+import { fileName, httpUrl, isYouTubeUrl, labelFromUrl, mediaInfo } from './media.js';
 
 const queues = new Map();
 const privateContext = chrome.extension.inIncognitoContext;
@@ -44,7 +44,7 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
   if (details.tabId < 0 || details.method !== 'GET' || details.statusCode < 200 || details.statusCode >= 300 ||
       details.initiator === extensionOrigin.slice(0, -1)) return;
   const url = httpUrl(details.url);
-  if (!url) return;
+  if (!url || isYouTubeUrl(url) || isYouTubeUrl(httpUrl(details.initiator))) return;
   const headers = new Map((details.responseHeaders || []).map(header => [header.name.toLowerCase(), header.value]));
   const mime = headers.get('content-type') || '';
   const size = Number(headers.get('content-range')?.split('/').pop() || headers.get('content-length')) || 0;
@@ -74,6 +74,7 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
 }, requestFilter, ['responseHeaders']);
 
 async function storeFrame(message, sender) {
+  if (isYouTubeUrl(httpUrl(sender.url)) || isYouTubeUrl(httpUrl(sender.tab.url))) return;
   return inTab(sender.tab.id, async key => {
     const state = await readState(key);
     if (!(sender.frameId in state.frames) && Object.keys(state.frames).length >= 20) return;
@@ -95,7 +96,7 @@ async function storeFrame(message, sender) {
     if (!protectedFrame) {
       for (const [value, kind] of (message.manifests || []).slice(0, 24)) {
         const url = httpUrl(value);
-        if (!url || !['hls', 'dash'].includes(kind)) continue;
+        if (!url || isYouTubeUrl(url) || !['hls', 'dash'].includes(kind)) continue;
         media.push({ kind, ext: kind === 'hls' ? 'm3u8' : 'mpd', url: url.href, source: 'buffer' });
       }
       for (const value of message.resources.slice(0, 24)) {
@@ -136,6 +137,7 @@ function candidates(state, title) {
   }
   const priority = { hls: 0, dash: 0, file: 1, blob: 2 };
   return [...items.values()]
+    .filter(item => !isYouTubeUrl(httpUrl(item.url)))
     .sort((a, b) => priority[a.kind] - priority[b.kind] ||
       Number(b.source === 'element') - Number(a.source === 'element'))
     .map(item => {
@@ -179,8 +181,10 @@ function validReplay(tracks) {
         (track.expectedDuration != null &&
           (!Number.isFinite(track.expectedDuration) || track.expectedDuration <= 0))) return null;
     for (const segment of track.segments) {
-      if (!segment || typeof segment.url !== 'string' || !httpUrl(segment.url) || !Number.isSafeInteger(segment.length) || segment.length <= 0 ||
+      const url = typeof segment?.url === 'string' ? httpUrl(segment.url) : null;
+      if (!url || !Number.isSafeInteger(segment.length) || segment.length <= 0 ||
           (segment.range !== null && (typeof segment.range !== 'string' || !/^\d+-\d+$/.test(segment.range)))) return null;
+      if (isYouTubeUrl(url)) throw new Error(t('youtube_unavailable'));
       addressBytes += segment.url.length;
       if (++count > 1500 || addressBytes > 512 * 1024) return null;
     }
@@ -316,14 +320,23 @@ async function dispatch(message, sender) {
   }
   const tabId = message.tabId;
   if (!Number.isInteger(tabId)) throw new Error(t('video_tab_missing'));
+  const tab = await chrome.tabs.get(tabId);
+  if (tab.incognito !== privateContext) throw new Error(t('use_source_context'));
+  const page = httpUrl(tab.url);
+  if (isYouTubeUrl(page)) {
+    if (message.type === 'list' || message.type === 'rescan') {
+      return { site: page.hostname, supported: false, youtube: true, items: [] };
+    }
+    if (message.type === 'thumbnails') return { previews: [] };
+    throw new Error(t('youtube_unavailable'));
+  }
   if (message.type === 'rescan') {
     const frames = await chrome.webNavigation.getAllFrames({ tabId });
     await Promise.allSettled((frames || []).map(({ frameId }) =>
       chrome.tabs.sendMessage(tabId, { type: 'rescan' }, { frameId })));
   }
-  const [tab, state] = await Promise.all([chrome.tabs.get(tabId), inTab(tabId, readState)]);
-  if (tab.incognito !== privateContext) throw new Error(t('use_source_context'));
-  const supported = Boolean(httpUrl(tab.url));
+  const state = await inTab(tabId, readState);
+  const supported = Boolean(page);
   const title = tab.title || '';
   const items = supported ? candidates(state, title) : [];
   if (message.type === 'thumbnails') {
@@ -332,7 +345,7 @@ async function dispatch(message, sender) {
   if (message.type === 'list' || message.type === 'rescan') {
     return {
       title,
-      site: httpUrl(tab.url)?.hostname || '',
+      site: page?.hostname || '',
       supported,
       sawFragments: state.sawFragments,
       protected: Object.values(state.frames).some(frame => frame.protected),
@@ -386,13 +399,15 @@ chrome.tabs.onRemoved.addListener(async tabId => {
   if (!id) return;
   await chrome.storage.session.remove([tabKey, scope + 'job-' + id]);
   await closePlaybackCopy(id);
-  const directory = 'buffer-parts-' + id;
-  await navigator.locks.request(directory, async () => {
-    const root = await navigator.storage.getDirectory();
-    await root.removeEntry(directory, { recursive: true }).catch(error => {
+  const root = await navigator.storage.getDirectory();
+  const temporaryFiles = [
+    ['buffer-parts-' + id, true], ['tracks-' + id, true], ['download-' + id + '.mp4', false],
+  ];
+  await Promise.all(temporaryFiles.map(([name, recursive]) => navigator.locks.request(name, async () => {
+    await root.removeEntry(name, { recursive }).catch(error => {
       if (error.name !== 'NotFoundError') reportError(error);
     });
-  });
+  })));
 });
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {

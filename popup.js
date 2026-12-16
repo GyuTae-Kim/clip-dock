@@ -1,5 +1,9 @@
 import { localizePage, t } from './i18n.js';
 localizePage();
+if (document.documentElement.lang === 'ko') {
+  document.getElementById('help-link').href = 'https://gyutae-kim.github.io/clip-dock/#help';
+  document.getElementById('privacy-link').href = 'https://gyutae-kim.github.io/clip-dock/privacy.html';
+}
 
 const elements = Object.fromEntries(['site', 'count', 'media-list', 'empty', 'notice', 'protected', 'search',
   'rescan', 'downloads', 'media-row', 'preview', 'preview-image', 'preview-title']
@@ -140,6 +144,7 @@ function filterRows() {
   if (visible) return;
   let message = 'play_to_detect';
   if (rows.size) message = 'no_matching_videos';
+  else if (data.youtube) message = 'youtube_unavailable';
   else if (!data.supported) message = 'open_from_video_tab';
   else if (data.protected) message = 'protected_player';
   else if (data.sawFragments) message = 'segments_detected';
@@ -154,6 +159,7 @@ function render(next) {
   data = next;
   elements.site.textContent = next.site || t('current_tab');
   elements.site.title = elements.site.textContent;
+  elements.rescan.disabled = next.youtube === true;
   const active = document.activeElement;
   const focusedRow = list.contains(active);
   const scroll = list.scrollTop;

@@ -117,12 +117,13 @@ async function prepare() {
   ui.save.disabled = true;
   ui.save.hidden = true;
   ui.retry.hidden = true;
+  ui.downloads.hidden = true;
   ui.options.hidden = true;
   state(t('loading_playlist'), t('checking_segments'));
   try {
     const request = requestFor(controller.signal);
     let kind = job.kind;
-    if (job.automatic) {
+    if (job.kind === 'blob') {
       try {
         const source = await primaryStream(job.alternatives, request);
         profile = await openProfile(source, request);
@@ -141,8 +142,8 @@ async function prepare() {
     ui.kind.textContent = kind === 'mse' || kind === 'buffer' ? t('player_segments') : kind.toUpperCase();
     populate(ui.quality, profile.video, ({ height, bandwidth }) => qualityLabel(height, bandwidth));
     updateAudio();
-    ui.options.hidden = job.automatic;
-    ui.save.hidden = job.automatic;
+    ui.options.hidden = job.kind === 'blob';
+    ui.save.hidden = job.kind === 'blob';
     ui.save.disabled = false;
     state(t('ready_to_save'), t('save_quality_detail'), false, 'ready');
     return true;
@@ -218,21 +219,8 @@ async function save() {
   if (!profile || saving) return;
   saving = true;
   ui.save.disabled = true;
+  ui.downloads.hidden = true;
   const filename = fileName(job.title, 'mp4');
-  let file;
-  if (!job.automatic) {
-    try {
-      file = await showSaveFilePicker({
-        suggestedName: filename,
-        types: [{ description: t('mp4_video'), accept: { 'video/mp4': ['.mp4'] } }],
-      });
-    } catch (error) {
-      saving = false;
-      ui.save.disabled = false;
-      if (error.name !== 'AbortError') state(t('save_location_failed'), error.message, false, 'error');
-      return;
-    }
-  }
   ui.quality.disabled = true;
   ui.audio.disabled = true;
   ui.cancel.hidden = false;
@@ -281,14 +269,10 @@ async function save() {
         await writeBuffer(target);
       }
     };
-    if (job.automatic) {
-      await automaticDownload(id, filename, controller.signal, write,
-        () => state(t('chrome_saving'), filename));
-    } else {
-      await write(file);
-    }
-    state(t('save_complete'), file?.name || filename, 1, 'success');
-    ui.downloads.hidden = !job.automatic;
+    await automaticDownload(id, filename, controller.signal, write,
+      () => state(t('chrome_saving'), filename));
+    state(t('save_complete'), filename, 1, 'success');
+    ui.downloads.hidden = false;
   } catch (error) {
     state(canceled ? t('save_canceled') : t('save_failed'),
       canceled ? '' : error.message, false, canceled ? '' : 'error');
@@ -312,7 +296,7 @@ ui.quality.addEventListener('change', updateAudio);
 ui.save.addEventListener('click', save);
 ui.downloads.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
 ui.retry.addEventListener('click', async () => {
-  if (await prepare() && job.automatic) await save();
+  if (await prepare() && job.kind === 'blob') await save();
 });
 try {
   const response = await chrome.runtime.sendMessage({ type: 'get-job', id });
@@ -322,7 +306,7 @@ try {
   ui.site.textContent = new URL(job.url).hostname;
   ui.kind.textContent = job.kind.toUpperCase();
   ui.kind.hidden = false;
-  if (job.automatic && !job.autoStart) {
+  if (job.kind === 'blob' && !job.autoStart) {
     state(t('download_can_restart'), '', false);
     ui.retry.textContent = t('redownload');
     ui.retry.hidden = false;

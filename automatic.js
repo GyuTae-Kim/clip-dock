@@ -42,7 +42,7 @@ export async function automaticDownload(id, filename, signal, write, onDownload)
       const url = URL.createObjectURL(await handle.getFile());
       try {
         onDownload();
-        const downloadId = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
+        const downloadId = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
         await waitForDownload(downloadId, signal);
       } finally {
         URL.revokeObjectURL(url);

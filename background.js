@@ -1,0 +1,398 @@
+import { fileName, httpUrl, labelFromUrl, mediaInfo } from './media.js';
+
+const queues = new Map();
+const privateContext = chrome.extension.inIncognitoContext;
+const scope = privateContext ? 'private-' : '';
+const prefix = scope + 'media-tab-';
+const extensionOrigin = chrome.runtime.getURL('');
+const requestFilter = { urls: ['http://*/*', 'https://*/*'] };
+
+function inTab(tabId, task) {
+  const key = prefix + tabId;
+  const current = (queues.get(key) || Promise.resolve()).catch(() => {}).then(() => task(key));
+  queues.set(key, current);
+  current.finally(() => {
+    if (queues.get(key) === current) queues.delete(key);
+  }).catch(() => {});
+  return current;
+}
+
+async function readState(key) {
+  return (await chrome.storage.session.get(key))[key] || { network: [], frames: {}, sawFragments: false };
+}
+
+function writeState(key, state) {
+  return chrome.storage.session.set({ [key]: state });
+}
+
+function reportError(error) {
+  console.warn('클립 도크', error.message);
+}
+
+chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId }) => {
+  if (frameId !== 0) return;
+  inTab(tabId, key => chrome.storage.session.remove(key)).catch(reportError);
+});
+chrome.tabs.onRemoved.addListener(tabId => {
+  inTab(tabId, key => chrome.storage.session.remove(key)).catch(reportError);
+});
+chrome.webRequest.onHeadersReceived.addListener(details => {
+  if (details.tabId < 0 || details.method !== 'GET' || details.statusCode < 200 || details.statusCode >= 300 ||
+      details.initiator === extensionOrigin.slice(0, -1)) return;
+  const url = httpUrl(details.url);
+  if (!url) return;
+  const headers = new Map((details.responseHeaders || []).map(header => [header.name.toLowerCase(), header.value]));
+  const mime = headers.get('content-type') || '';
+  const size = Number(headers.get('content-range')?.split('/').pop() || headers.get('content-length')) || 0;
+  const info = mediaInfo(url, mime, details.type === 'media' ? 'media' : 'network', size);
+  const fragment = !info && (/\.(?:m4s|cmfv|cmfa|ts|m2ts)$/i.test(url.pathname) ||
+    /^(?:video\/iso.segment|video\/mp2t)/i.test(mime));
+  if (!info && !fragment) return;
+  inTab(details.tabId, async key => {
+    const state = await readState(key);
+    if (fragment) {
+      if (state.sawFragments) return;
+      state.sawFragments = true;
+    } else {
+      const previous = state.network.find(item => item.url === url.href);
+      if (previous && previous.kind === info.kind && previous.ext === info.ext && previous.size >= size) return;
+      state.network = state.network.filter(item => item.url !== url.href);
+      state.network.unshift({
+        ...info, size, url: url.href, frameId: details.frameId, documentId: details.documentId, source: 'network',
+      });
+      if (state.network.length > 48) {
+        const oldestFile = state.network.findLastIndex(item => item.kind === 'file');
+        state.network.splice(oldestFile < 0 ? 48 : oldestFile, 1);
+      }
+    }
+    await writeState(key, state);
+  }).catch(reportError);
+}, requestFilter, ['responseHeaders']);
+
+async function storeFrame(message, sender) {
+  return inTab(sender.tab.id, async key => {
+    const state = await readState(key);
+    if (!(sender.frameId in state.frames) && Object.keys(state.frames).length >= 20) return;
+    const videos = message.videos.slice(0, 24);
+    const media = [];
+    for (const video of videos) {
+      if (video.protected) continue;
+      for (const source of video.sources) {
+        const url = httpUrl(source.url);
+        const info = url && mediaInfo(url, source.mime, 'element');
+        if (info) {
+          media.push({ ...info, url: url.href, width: video.width, height: video.height, source: 'element' });
+        } else if (source.url.startsWith('blob:')) {
+          media.push({ kind: 'blob', ext: '', url: source.url, width: video.width, height: video.height, source: 'element' });
+        }
+      }
+    }
+    const protectedFrame = videos.some(video => video.protected);
+    if (!protectedFrame) {
+      for (const [value, kind] of (message.manifests || []).slice(0, 24)) {
+        const url = httpUrl(value);
+        if (!url || !['hls', 'dash'].includes(kind)) continue;
+        media.push({ kind, ext: kind === 'hls' ? 'm3u8' : 'mpd', url: url.href, source: 'buffer' });
+      }
+      for (const value of message.resources.slice(0, 24)) {
+        const url = httpUrl(value);
+        const info = url && mediaInfo(url);
+        if (info) media.push({ ...info, url: url.href, source: 'buffer' });
+      }
+    }
+    const frame = {
+      documentId: sender.documentId,
+      protected: protectedFrame,
+      media: media.slice(0, 24),
+    };
+    if (!frame.media.length && !frame.protected && !state.frames[sender.frameId]) return;
+    state.frames[sender.frameId] = frame;
+    await writeState(key, state);
+  });
+}
+
+function candidates(state, title) {
+  const items = new Map();
+  for (const [frameId, frame] of Object.entries(state.frames)) {
+    for (const media of frame.media) {
+      if (items.get(media.url)?.source === 'element') continue;
+      items.set(media.url, { ...media, frameId: Number(frameId), documentId: frame.documentId });
+    }
+  }
+  for (const media of state.network) {
+    const frame = state.frames[media.frameId];
+    if (frame?.protected && !frame.media.some(item => item.url === media.url && item.source === 'element')) continue;
+    const observed = items.get(media.url);
+    items.set(media.url, {
+      ...observed, ...media,
+      frameId: observed?.frameId ?? media.frameId,
+      documentId: observed?.documentId || media.documentId,
+      source: observed?.source || media.source,
+    });
+  }
+  const priority = { hls: 0, dash: 0, file: 1, blob: 2 };
+  return [...items.values()]
+    .sort((a, b) => priority[a.kind] - priority[b.kind] ||
+      Number(b.source === 'element') - Number(a.source === 'element'))
+    .map(item => {
+      const url = httpUrl(item.url);
+      const label = url ? labelFromUrl(url) : '플레이어 내부 동영상';
+      const safeName = item.source === 'element' || ['hls', 'dash'].includes(item.kind) ? title : label;
+      return { ...item, label, hostname: url?.hostname || '', filename: fileName(safeName, item.ext) };
+    });
+}
+
+async function getThumbnails(tabId, items, ids) {
+  const requested = new Set(ids.slice(0, 12));
+  const frames = new Map();
+  for (const item of items) {
+    if (!requested.has(item.url) || item.frameId < 0) continue;
+    const key = item.documentId || item.frameId;
+    if (!frames.has(key)) {
+      frames.set(key, {
+        target: item.documentId ? { documentId: item.documentId } : { frameId: item.frameId },
+        items: [],
+      });
+    }
+    frames.get(key).items.push({ id: item.url, stream: item.kind === 'hls' || item.kind === 'dash' });
+  }
+  const results = await Promise.allSettled([...frames.values()].map(({ target, items }) =>
+    chrome.tabs.sendMessage(tabId, { type: 'thumbnails', items }, target)));
+  return results.flatMap(result => result.status === 'fulfilled'
+    ? (result.value?.items || []).filter(({ id, src }) => requested.has(id) && typeof src === 'string' &&
+      src.length <= 96000 && (httpUrl(src) || /^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(src)))
+    : []);
+}
+
+function validReplay(tracks) {
+  if (!Array.isArray(tracks) || !tracks.length || tracks.length > 2 ||
+      tracks.filter(track => /^video\/(?:mp4|webm)$/.test(track?.mime)).length !== 1) return null;
+  let count = 0;
+  let addressBytes = 0;
+  for (const track of tracks) {
+    if (!/^(?:video|audio)\/(?:mp4|webm)$/.test(track?.mime) ||
+        !Array.isArray(track.segments) || !track.segments.length ||
+        (track.expectedDuration != null &&
+          (!Number.isFinite(track.expectedDuration) || track.expectedDuration <= 0))) return null;
+    for (const segment of track.segments) {
+      if (!segment || typeof segment.url !== 'string' || !httpUrl(segment.url) || !Number.isSafeInteger(segment.length) || segment.length <= 0 ||
+          (segment.range !== null && (typeof segment.range !== 'string' || !/^\d+-\d+$/.test(segment.range)))) return null;
+      addressBytes += segment.url.length;
+      if (++count > 1500 || addressBytes > 512 * 1024) return null;
+    }
+  }
+  return tracks;
+}
+
+async function streamAlternatives(tabId, blob, items) {
+  const sameFrame = item => item.frameId === blob.frameId &&
+    (!blob.documentId || !item.documentId || item.documentId === blob.documentId);
+  const streams = items.filter(item => item.kind === 'hls' || item.kind === 'dash');
+  const blobs = items.filter(item => item.kind === 'blob');
+  if (blobs.filter(sameFrame).length !== 1) return [];
+  let eligible = streams.filter(sameFrame);
+  if (!eligible.length && blobs.length === 1) {
+    const frames = await chrome.webNavigation.getAllFrames({ tabId });
+    const ancestors = new Set();
+    let frame = frames?.find(frame => frame.frameId === blob.frameId);
+    while (frame?.parentFrameId >= 0) {
+      ancestors.add(frame.parentFrameId);
+      frame = frames.find(candidate => candidate.frameId === frame.parentFrameId);
+    }
+    eligible = streams.filter(item => ancestors.has(item.frameId));
+    if (eligible.length !== 1) return [];
+  }
+  return eligible.map(({ url, kind }) => ({ url, kind }));
+}
+
+async function openJob(tabId, title, data) {
+  const id = crypto.randomUUID();
+  const key = scope + 'job-' + id;
+  await chrome.storage.session.set({ [key]: { title: title.slice(0, 200), ...data } });
+  let jobTab;
+  try {
+    const source = await chrome.tabs.get(tabId);
+    if (source.incognito !== privateContext) throw new Error('동영상이 열린 Chrome 모드에서 다운로드를 시작해 주세요.');
+    jobTab = await chrome.tabs.create({ url: 'about:blank', windowId: source.windowId, index: source.index + 1 });
+    if (jobTab.incognito !== privateContext) throw new Error('동영상이 열린 Chrome 모드에서 다운로드 창을 열 수 없습니다.');
+    await chrome.storage.session.set({ [scope + 'job-tab-' + jobTab.id]: id });
+    await chrome.tabs.update(jobTab.id, { url: chrome.runtime.getURL('job.html#' + id) });
+  } catch (error) {
+    if (jobTab) await chrome.tabs.remove(jobTab.id).catch(() => {});
+    await chrome.storage.session.remove(key);
+    throw error;
+  }
+}
+
+async function closePlaybackCopy(id) {
+  const key = scope + 'copy-' + id;
+  const copy = (await chrome.storage.session.get(key))[key];
+  if (!copy) return;
+  await chrome.storage.session.remove(key);
+  const tab = await chrome.tabs.get(copy.tabId).catch(() => null);
+  if (tab?.incognito !== privateContext) return;
+  const expected = new URL(copy.url);
+  const actual = httpUrl(tab.pendingUrl || tab.url);
+  if (tab.url === 'about:blank' || actual?.origin === expected.origin && actual.pathname === expected.pathname) {
+    await chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
+async function openPlaybackCopy(id, playback, jobTabId, embedded) {
+  await closePlaybackCopy(id);
+  const source = await chrome.tabs.get(playback.tabId);
+  const owner = await chrome.tabs.get(jobTabId);
+  const url = httpUrl(playback.pageUrl);
+  if (!url || httpUrl(source.url)?.href !== url.href ||
+      source.incognito !== privateContext || owner.incognito !== privateContext) {
+    throw new Error('원본 영상과 같은 Chrome 모드에서 재생 탭을 열 수 없습니다.');
+  }
+  const frameUrl = embedded && !playback.topFrame ? httpUrl(playback.frameUrl) : null;
+  const directFrame = frameUrl?.origin === url.origin;
+  const destination = directFrame ? playback.frameUrl : playback.pageUrl;
+  const tab = await chrome.tabs.create({ url: 'about:blank', windowId: source.windowId, active: false });
+  const key = scope + 'copy-' + id;
+  try {
+    if (tab.incognito !== privateContext) throw new Error('원본과 다른 Chrome 모드에 재생 탭이 열렸습니다.');
+    await chrome.storage.session.set({ [key]: { tabId: tab.id, url: destination } });
+    await chrome.tabs.get(jobTabId);
+    await chrome.tabs.update(tab.id, { muted: true, url: destination });
+    return { tabId: tab.id, directFrame };
+  } catch (error) {
+    await chrome.storage.session.remove(key);
+    await chrome.tabs.remove(tab.id).catch(() => {});
+    throw error;
+  }
+}
+
+async function focusPlaybackCopy(id, jobTabId, activate) {
+  const key = scope + 'copy-' + id;
+  const copy = (await chrome.storage.session.get(key))[key];
+  if (!copy) return { activated: false };
+  const [tab, owner] = await Promise.all([chrome.tabs.get(copy.tabId), chrome.tabs.get(jobTabId)]);
+  if (tab.incognito !== privateContext || owner.incognito !== privateContext || tab.windowId !== owner.windowId) {
+    return { activated: false };
+  }
+  const [selected] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
+  if (selected?.id !== (activate ? owner.id : tab.id)) return { activated: false };
+  await chrome.tabs.update(activate ? tab.id : owner.id, { active: true });
+  return { activated: activate };
+}
+
+async function dispatch(message, sender) {
+  if (message.type === 'frame-scan' && sender.tab?.id !== undefined) {
+    await storeFrame(message, sender);
+    return {};
+  }
+  if (!sender.url?.startsWith(extensionOrigin)) throw new Error('요청을 처리할 수 없습니다.');
+  if (sender.tab && sender.tab.incognito !== privateContext) throw new Error('동영상이 열린 Chrome 모드에서 실행해 주세요.');
+  if (['get-job', 'open-copy', 'focus-copy', 'close-copy'].includes(message.type)) {
+    const id = message.id;
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) {
+      throw new Error('동영상 탭에서 다시 다운로드를 열어 주세요.');
+    }
+    const key = scope + 'job-' + id;
+    const job = (await chrome.storage.session.get(key))[key];
+    if (!job) throw new Error('동영상 탭에서 다시 다운로드를 열어 주세요.');
+    if (message.type !== 'get-job') {
+      const owner = scope + 'job-tab-' + sender.tab?.id;
+      if ((await chrome.storage.session.get(owner))[owner] !== id || !job.playback) {
+        throw new Error('다운로드 탭을 확인할 수 없습니다.');
+      }
+      if (message.type === 'open-copy') return openPlaybackCopy(id, job.playback, sender.tab.id, message.embedded === true);
+      if (message.type === 'focus-copy') return focusPlaybackCopy(id, sender.tab.id, message.activate === true);
+      await closePlaybackCopy(id);
+      return {};
+    }
+    const autoStart = job.automatic && !job.started;
+    if (autoStart) await chrome.storage.session.set({ [key]: { ...job, started: true } });
+    return { ...job, autoStart };
+  }
+  const tabId = message.tabId;
+  if (!Number.isInteger(tabId)) throw new Error('동영상이 열린 탭을 찾을 수 없습니다.');
+  if (message.type === 'rescan') {
+    const frames = await chrome.webNavigation.getAllFrames({ tabId });
+    await Promise.allSettled((frames || []).map(({ frameId }) =>
+      chrome.tabs.sendMessage(tabId, { type: 'rescan' }, { frameId })));
+  }
+  const [tab, state] = await Promise.all([chrome.tabs.get(tabId), inTab(tabId, readState)]);
+  if (tab.incognito !== privateContext) throw new Error('동영상이 열린 Chrome 모드에서 실행해 주세요.');
+  const supported = Boolean(httpUrl(tab.url));
+  const title = tab.title || '';
+  const items = supported ? candidates(state, title) : [];
+  if (message.type === 'thumbnails') {
+    return { previews: await getThumbnails(tabId, items, message.ids) };
+  }
+  if (message.type === 'list' || message.type === 'rescan') {
+    return {
+      title,
+      site: httpUrl(tab.url)?.hostname || '',
+      supported,
+      sawFragments: state.sawFragments,
+      protected: Object.values(state.frames).some(frame => frame.protected),
+      items: items.map(({ url, label, hostname, kind, ext, width, height, size, documentId }) =>
+        ({ id: url, label, hostname, kind, ext, width, height, size, documentId })),
+    };
+  }
+  const item = items.find(candidate => candidate.url === message.id);
+  if (message.type !== 'download' || !item) throw new Error('현재 목록에서 이 동영상을 찾을 수 없습니다.');
+  if (item.kind === 'file') {
+    await chrome.downloads.download({
+      url: item.url,
+      ...(item.ext ? { filename: item.filename } : {}),
+      conflictAction: 'uniquify',
+    });
+    return { notice: 'Chrome 다운로드에 추가했습니다.' };
+  }
+  if (item.kind === 'blob') {
+    const target = item.documentId ? { documentId: item.documentId } : { frameId: item.frameId };
+    const result = await chrome.tabs.sendMessage(tabId, { type: 'save-blob', url: item.url, filename: fileName(title) }, target);
+    if (!result?.ok) throw new Error(result?.error || '플레이어의 파일을 열 수 없습니다.');
+    if (!result.stream) return { notice: 'Chrome 다운로드에 추가했습니다.' };
+
+    const current = await inTab(tabId, readState);
+    const alternatives = await streamAlternatives(tabId, item, candidates(current, title));
+    const tracks = validReplay(result.tracks);
+    const playback = result.buffered ? {
+      tabId, target, url: item.url, pageUrl: tab.url, frameUrl: result.frameUrl, video: result.video, topFrame: item.frameId === 0,
+    } : null;
+    if (!alternatives.length && !tracks && !playback) {
+      const details = {
+        pending: ['BUFFER', '재생에 필요한 일부 조각만 확인되었습니다.'],
+        untracked: ['ORIGIN', '재생되는 조각의 원본 주소를 확인하지 못했습니다.'],
+        source: ['SOURCE', '플레이어에 연결된 원본 스트림 주소를 찾지 못했습니다.'],
+      };
+      const [code, message] = details[result.reason] || ['PLAN', '전체 동영상 조각을 확인하지 못했습니다.'];
+      const version = chrome.runtime.getManifest().version.replaceAll('.', '');
+      const frame = item.frameId === 0 ? 'T' : 'I';
+      throw new Error(message + ' 진단 코드 CD-' + version + '-' + code + '-' + frame + Number(current.sawFragments));
+    }
+    await openJob(tabId, title, { url: tab.url, kind: 'blob', automatic: true, alternatives, tracks, playback });
+    return { notice: '동영상 조각을 모아 저장을 시작했습니다.' };
+  }
+  await openJob(tabId, title, { url: item.url, kind: item.kind });
+  return {};
+}
+
+chrome.tabs.onRemoved.addListener(async tabId => {
+  const tabKey = scope + 'job-tab-' + tabId;
+  const id = (await chrome.storage.session.get(tabKey))[tabKey];
+  if (!id) return;
+  await chrome.storage.session.remove([tabKey, scope + 'job-' + id]);
+  await closePlaybackCopy(id);
+  const directory = 'buffer-parts-' + id;
+  await navigator.locks.request(directory, async () => {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry(directory, { recursive: true }).catch(error => {
+      if (error.name !== 'NotFoundError') reportError(error);
+    });
+  });
+});
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  dispatch(message, sender).then(
+    result => respond({ ok: true, ...result }),
+    error => respond({ ok: false, error: error.message }),
+  );
+  return true;
+});

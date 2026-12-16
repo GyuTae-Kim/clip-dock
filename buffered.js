@@ -1,0 +1,165 @@
+import { BlobSource, Input, MATROSKA, MP4 } from './vendor/mediabunny.min.mjs';
+import { writeMovie } from './mux.js';
+import { httpUrl } from './media.js';
+
+function collect(playback, signal, onProgress, onParts) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const port = chrome.tabs.connect(playback.tabId, { name: 'buffered-video', ...playback.target });
+    let pending = Promise.resolve();
+    let finished = false;
+    function finish(error, result) {
+      if (finished) return;
+      finished = true;
+      port.onMessage.removeListener(receive);
+      port.onDisconnect.removeListener(closed);
+      signal.removeEventListener('abort', cancel);
+      port.disconnect();
+      pending.then(
+        () => error ? reject(error) : resolve(result),
+        writeError => reject(error || writeError),
+      );
+    }
+    function receive(message) {
+      if (message.type === 'progress') onProgress(message);
+      else if (message.type === 'parts') {
+        pending = onParts(message.parts).then(() => { if (!finished) port.postMessage({ type: 'written' }); });
+        pending.catch(finish);
+      } else if (message.type === 'ready') finish(null, message);
+      else if (message.type === 'error') finish(new Error(message.message));
+    }
+    function closed() {
+      chrome.runtime.lastError;
+      finish(new Error('원본 영상 탭과의 연결이 닫혔습니다. (CD-132-BUFFER-TAB)'));
+    }
+    function cancel() { finish(signal.reason); }
+    port.onMessage.addListener(receive);
+    port.onDisconnect.addListener(closed);
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      port.postMessage({ type: 'collect', url: playback.url, controls: playback.controls === true });
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+
+async function playbackCopy(id, tabId, original, directFrame, signal) {
+  const expected = httpUrl(original.frameUrl);
+  const start = performance.now();
+  const deadline = start + 12_000;
+  let wakeRequested = false;
+  while (performance.now() < deadline) {
+    signal.throwIfAborted();
+    const frames = await chrome.webNavigation.getAllFrames({ tabId });
+    const candidates = (frames || []).filter(frame => {
+      if (original.topFrame || directFrame) return frame.frameId === 0;
+      if (frame.frameId === 0) return false;
+      const url = httpUrl(frame.url);
+      return url && expected ? url.origin === expected.origin && url.pathname === expected.pathname
+        : frame.url === original.frameUrl;
+    });
+    if (candidates.length === 1) {
+      const { frameId, documentId } = candidates[0];
+      const target = documentId ? { documentId } : { frameId };
+      const result = await chrome.tabs.sendMessage(tabId, { type: 'identify-copy', video: original.video }, target).catch(() => null);
+      if (result?.url?.startsWith('blob:')) return { tabId, target, url: result.url, controls: true };
+    }
+    if (!wakeRequested && performance.now() - start > 2400) {
+      wakeRequested = true;
+      await chrome.runtime.sendMessage({ type: 'focus-copy', id, activate: true }).catch(() => {});
+    }
+    await new Promise(resolve => setTimeout(resolve, 350));
+  }
+  return null;
+}
+
+async function collectWithoutMovingOriginal(id, playback, signal, onProgress, onParts) {
+  const state = await chrome.tabs.sendMessage(playback.tabId, {
+    type: 'buffer-status', url: playback.url,
+  }, playback.target).catch(() => null);
+  if (state?.ready) return collect(playback, signal, onProgress, onParts);
+
+  const embedded = !playback.topFrame && httpUrl(playback.frameUrl)?.origin === httpUrl(playback.pageUrl)?.origin;
+  for (const direct of embedded ? [true, false] : [false]) {
+    signal.throwIfAborted();
+    const result = await chrome.runtime.sendMessage({ type: 'open-copy', id, embedded: direct });
+    if (!result?.ok || !Number.isInteger(result.tabId)) break;
+    try {
+      const copy = await playbackCopy(id, result.tabId, playback, result.directFrame, signal);
+      if (copy) {
+        await chrome.runtime.sendMessage({ type: 'focus-copy', id, activate: false }).catch(() => {});
+        return await collect(copy, signal, onProgress, onParts);
+      }
+    } finally {
+      await chrome.runtime.sendMessage({ type: 'focus-copy', id, activate: false }).catch(() => {});
+      await chrome.runtime.sendMessage({ type: 'close-copy', id }).catch(() => {});
+    }
+  }
+
+  signal.throwIfAborted();
+  return collect(playback, signal, onProgress, onParts);
+}
+
+export async function saveBuffered(id, playback, file, signal, onProgress, onWrite) {
+  const root = await navigator.storage.getDirectory();
+  const name = 'buffer-parts-' + id;
+  await navigator.locks.request(name, { signal }, async () => {
+    const directory = await root.getDirectoryHandle(name, { create: true });
+    const stored = new Map();
+    const inputs = [];
+    async function writeParts(parts) {
+      if (!Array.isArray(parts)) throw new Error('플레이어 조각을 Chrome에서 전달받지 못했습니다. (CD-132-BUFFER-TRANSFER)');
+      for (const { index, key, blob } of parts) {
+        signal.throwIfAborted();
+        if (![0, 1].includes(index) || !(blob instanceof Blob) || !blob.size ||
+            !(key === null || typeof key === 'bigint' || Number.isSafeInteger(key))) {
+          throw new Error('플레이어 조각을 Chrome에서 전달받지 못했습니다. (CD-132-BUFFER-TRANSFER)');
+        }
+        if (!stored.has(index)) {
+          const handle = await directory.getFileHandle(String(index), { create: true });
+          stored.set(index, { handle, writer: await handle.createWritable({ mode: 'exclusive' }), ranges: new Map(), size: 0 });
+        }
+        const track = stored.get(index);
+        if (!track.ranges.has(key)) {
+          await track.writer.write(blob);
+          track.ranges.set(key, [track.size, track.size + blob.size]);
+          track.size += blob.size;
+        }
+      }
+    }
+    try {
+      const { duration, tracks } = await collectWithoutMovingOriginal(id, playback, signal, onProgress, writeParts);
+      if (!Number.isFinite(duration) || duration <= 0 || !Array.isArray(tracks) ||
+          tracks.length < 1 || tracks.length > 2 || tracks.length !== stored.size) {
+        throw new Error('저장할 플레이어 조각이 비어 있습니다. (CD-132-BUFFER-TRANSFER)');
+      }
+      for (const [index, { offset, mime }] of tracks.entries()) {
+        signal.throwIfAborted();
+        const { handle, writer, ranges } = stored.get(index);
+        await writer.close();
+        const data = await handle.getFile();
+        const order = [...ranges].sort(([a], [b]) => a === null ? -1 : b === null ? 1 : a < b ? -1 : a > b ? 1 : 0);
+        const blob = new Blob(order.map(([, [start, end]]) => data.slice(start, end)), { type: mime });
+        inputs.push({ input: new Input({ source: new BlobSource(blob), formats: [MP4, MATROSKA] }), offset, mime });
+      }
+      const output = [];
+      for (const { input, offset, mime } of inputs) {
+        const video = mime.startsWith('video/') ? await input.getPrimaryVideoTrack() : null;
+        const audio = await input.getPrimaryAudioTrack();
+        if (video) output.push({ track: video, offset });
+        if (audio && (!video || inputs.length === 1)) output.push({ track: audio, offset });
+        if (mime.startsWith('video/') ? !video : !audio) throw new Error('플레이어 조각에서 영상 또는 음성 트랙을 찾지 못했습니다.');
+      }
+      onWrite();
+      await writeMovie(output, file, signal, () => {}, duration);
+    } catch (error) {
+      if (error.name === 'QuotaExceededError') throw new Error('Chrome의 임시 디스크 공간이 부족합니다. (CD-132-BUFFER-DISK)');
+      throw error;
+    } finally {
+      for (const { input } of inputs) input.dispose();
+      await Promise.allSettled([...stored.values()].map(({ writer }) => writer.abort()));
+      await root.removeEntry(name, { recursive: true }).catch(console.warn);
+    }
+  });
+}

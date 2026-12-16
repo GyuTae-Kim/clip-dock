@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>클립 도크</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="popup">
+  <header class="header">
+    <img src="icons/48.png" width="36" height="36" alt="">
+    <div class="header-text">
+      <h1>클립 도크</h1>
+      <p id="site">현재 탭 확인 중</p>
+    </div>
+    <button id="rescan" class="icon-button" type="button" title="다시 찾기" aria-label="다시 찾기">↻</button>
+  </header>
+  <main class="popup-main">
+    <div class="section-bar">
+      <h2>이 탭의 동영상</h2>
+      <span id="count" class="count" aria-live="polite">0개</span>
+    </div>
+    <ul id="media-list" class="media-list"></ul>
+    <p id="empty" class="empty" role="status">동영상을 찾는 중입니다.</p>
+    <p id="notice" class="notice" role="status" hidden></p>
+  </main>
+  <footer class="footer">
+    <span>↓</span>
+    <button id="downloads" class="link-button" type="button">Chrome 다운로드</button>
+  </footer>
+  <template id="media-row">
+    <li class="media-row">
+      <button class="thumbnail" type="button" aria-haspopup="dialog" disabled>
+        <span class="thumbnail-placeholder" aria-hidden="true">▶</span>
+        <img alt="" referrerpolicy="no-referrer" hidden>
+      </button>
+      <div class="media-detail">
+        <p class="media-title" dir="auto"></p>
+        <div class="media-info">
+          <span class="format"></span>
+          <p class="media-meta"></p>
+        </div>
+      </div>
+      <button class="save" type="button">저장</button>
+    </li>
+  </template>
+  <dialog id="preview" aria-labelledby="preview-title">
+    <div class="preview-image">
+      <img id="preview-image" alt="" referrerpolicy="no-referrer">
+    </div>
+    <div class="preview-footer">
+      <p id="preview-title" dir="auto"></p>
+      <form method="dialog"><button type="submit">닫기</button></form>
+    </div>
+  </dialog>
+  <script src="popup.js" type="module"></script>
+</body>
+</html>

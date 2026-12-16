@@ -11,7 +11,8 @@ import { makeFetch, YouTubeDownloadError } from './stream-network.js';
 localizePage();
 
 const ui = Object.fromEntries(['kind', 'title', 'site', 'options', 'quality', 'audio', 'audio-field', 'status', 'progress',
-  'progress-box', 'progress-value', 'detail', 'retry', 'pause', 'transfer-note', 'storage-note', 'cancel', 'downloads', 'save']
+  'progress-box', 'progress-value', 'detail', 'retry', 'pause', 'transfer-note', 'storage-note', 'cancel', 'downloads', 'save',
+  'output-settings', 'output-filename', 'estimate']
   .map(id => [id, document.getElementById(id)]));
 const progressFormat = new Intl.NumberFormat(document.documentElement.lang, { style: 'percent' });
 const id = location.hash.slice(1);
@@ -24,6 +25,7 @@ let saving = false;
 let preparedFilename = '';
 let transfer;
 let segmentRequests = new Set();
+let estimateRevision = 0;
 
 function state(status, detail = '', progress = null, tone = '') {
   if (ui.status.textContent !== status) ui.status.textContent = status;
@@ -62,6 +64,39 @@ function updateAudio() {
     bandwidth ? Math.round(bandwidth / 1000) + ' kbps' : '',
   ].filter(Boolean).join(' · '));
   ui['audio-field'].hidden = choices.length === 0;
+  void updateEstimate();
+}
+
+async function updateEstimate() {
+  if (!job.configure || !profile) return;
+  const video = selectedVideo();
+  const audio = audioChoices()[Number(ui.audio.value)];
+  const revision = ++estimateRevision;
+  ui.estimate.hidden = true;
+  let duration = profile.duration;
+  if (!duration && video.track) {
+    const [end, start] = await Promise.all([
+      video.track.getDurationFromMetadata(), video.track.getFirstTimestamp(),
+    ]).catch(() => []);
+    duration = end - start;
+  }
+  if (revision !== estimateRevision || !Number.isFinite(duration) || duration <= 0) return;
+  const seconds = Math.round(duration);
+  const clock = [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60];
+  const time = clock.slice(clock[0] ? 0 : 1).map(part => String(part).padStart(2, '0')).join(':');
+  const labels = [t('estimated_duration', time)];
+  // The HLS variant's advertised bandwidth includes its paired renditions.
+  const bandwidth = hls ? video.averageBandwidth || video.bandwidth :
+    video.bandwidth > 0 && (!audio || audio.bandwidth > 0) ? video.bandwidth + (audio?.bandwidth || 0) : 0;
+  if (bandwidth > 0) {
+    const megabytes = duration * bandwidth / 8e6;
+    const formatter = new Intl.NumberFormat(document.documentElement.lang, {
+      style: 'unit', unit: megabytes >= 1000 ? 'gigabyte' : 'megabyte', maximumFractionDigits: 2,
+    });
+    labels.push(t('estimated_output_size', formatter.format(megabytes >= 1000 ? megabytes / 1000 : megabytes)));
+  }
+  ui.estimate.textContent = labels.join(' · ');
+  ui.estimate.hidden = false;
 }
 
 function requestFor(signal) {
@@ -100,6 +135,7 @@ async function openProfile(source, request) {
     track,
     height: await track.getDisplayHeight(),
     bandwidth: await track.getBitrate(),
+    averageBandwidth: await track.getAverageBitrate(),
   })));
   video.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
   return { video, audio: await Promise.all(audio.map(async track => ({
@@ -122,6 +158,7 @@ async function prepare() {
   hls?.dispose();
   hls = undefined;
   profile = undefined;
+  estimateRevision++;
   controller = new AbortController();
   ui.save.disabled = true;
   ui.save.hidden = true;
@@ -129,6 +166,7 @@ async function prepare() {
   ui.retry.textContent = t('reopen_playlist');
   ui.downloads.hidden = true;
   ui.options.hidden = true;
+  ui['output-settings'].hidden = true;
   state(t('loading_playlist'), t('checking_segments'));
   try {
     const request = requestFor(controller.signal);
@@ -153,6 +191,7 @@ async function prepare() {
     populate(ui.quality, profile.video, ({ height, bandwidth }) => qualityLabel(height, bandwidth));
     updateAudio();
     ui.options.hidden = job.kind === 'blob';
+    ui['output-settings'].hidden = !job.configure;
     ui.save.hidden = job.kind === 'blob';
     ui.save.disabled = false;
     state(t('ready_to_save'), t('save_quality_detail'), false, 'ready');
@@ -231,7 +270,7 @@ async function save() {
   ui.save.disabled = true;
   ui.retry.hidden = true;
   ui.downloads.hidden = true;
-  const filename = preparedFilename || fileName(job.title, 'mp4');
+  const filename = preparedFilename || fileName(ui['output-filename'].value.trim() || job.title, 'mp4');
   const delivery = new AbortController();
   const signal = preparedFilename ? delivery.signal : AbortSignal.any([controller.signal, delivery.signal]);
   if (!preparedFilename && (inputKind === 'hls' || inputKind === 'dash' || inputKind === 'mse')) {
@@ -248,6 +287,8 @@ async function save() {
   }
   ui.quality.disabled = true;
   ui.audio.disabled = true;
+  ui['output-filename'].disabled = true;
+  if (job.configure) ui['output-filename'].value = filename;
   ui.cancel.hidden = false;
   segmentRequests = new Set();
   if (!preparedFilename) state(t('receiving_segments'), t('keep_download_tab_open'));
@@ -334,12 +375,14 @@ async function save() {
     await finishedTransfer?.clear().catch(console.warn);
     ui.quality.disabled = Boolean(preparedFilename);
     ui.audio.disabled = Boolean(preparedFilename);
+    ui['output-filename'].disabled = Boolean(preparedFilename);
     ui.save.disabled = Boolean(preparedFilename) || controller.signal.aborted;
     saving = false;
   }
 }
 
 ui.quality.addEventListener('change', updateAudio);
+ui.audio.addEventListener('change', updateEstimate);
 ui.save.addEventListener('click', save);
 ui.pause.addEventListener('click', () => {
   if (transfer?.pending) transfer.resume();
@@ -355,6 +398,7 @@ try {
   if (!response?.ok) throw new Error(response?.error || t('job_open_failed'));
   job = response;
   ui.title.textContent = job.title || t('video');
+  if (job.configure) ui['output-filename'].value = fileName(job.title, 'mp4');
   ui.site.textContent = new URL(job.url).hostname;
   ui.kind.textContent = job.kind.toUpperCase();
   ui.kind.hidden = false;

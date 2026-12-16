@@ -156,5 +156,10 @@
   "stream_request_denied": {"message":"The server declined the stream request. Check access in the video tab and scan again."},
   "stream_request_missing": {"message":"The stream address is unavailable. Reload the video tab and start playback."},
   "player_without_source": {"message":"The player was found. Start playback and scan again to find its source."},
+  "save_options": {"message":"Save options"},
+  "output_filename": {"message":"File name"},
+  "estimated_duration": {"message":"Duration: $duration$","placeholders":{"duration":{"content":"$1"}}},
+  "estimated_output_size": {"message":"About $size$","placeholders":{"size":{"content":"$1"}}},
+  "download_options_opened": {"message":"Save options are open."},
   "locale": {"message": "en"}
 }

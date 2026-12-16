@@ -55,7 +55,10 @@
         </div>
         <div class="media-actions">
           <span class="media-source"></span>
-          <button class="save" type="button"></button>
+          <div class="media-buttons">
+            <button class="save-options" type="button" data-i18n="save_options" hidden></button>
+            <button class="save" type="button"></button>
+          </div>
         </div>
         <button class="related link-button" type="button" aria-expanded="false" hidden></button>
       </div>
@@ -69,6 +72,17 @@
       <p id="preview-title" dir="auto"></p>
       <form method="dialog"><button type="submit" data-i18n="close"></button></form>
     </div>
+  </dialog>
+  <dialog id="file-options" aria-labelledby="file-options-title">
+    <form id="file-options-form" class="file-options-form">
+      <h2 id="file-options-title" data-i18n="save_options"></h2>
+      <label for="file-name" data-i18n="output_filename"></label>
+      <input id="file-name" type="text" maxlength="120" autocomplete="off" spellcheck="false">
+      <div class="file-options-actions">
+        <button id="close-file-options" type="button" data-i18n="cancel"></button>
+        <button class="save" type="submit" data-i18n="save"></button>
+      </div>
+    </form>
   </dialog>
   <script src="popup.js" type="module"></script>
 </body>

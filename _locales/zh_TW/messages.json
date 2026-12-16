@@ -156,5 +156,10 @@
   "stream_request_denied": {"message":"伺服器拒絕了串流請求。請在影片分頁檢查存取權限並重新掃描。"},
   "stream_request_missing": {"message":"串流位址無法使用。請重新載入影片分頁並開始播放。"},
   "player_without_source": {"message":"已找到播放器。請開始播放，再次掃描以尋找來源。"},
+  "save_options": {"message":"儲存選項"},
+  "output_filename": {"message":"檔案名稱"},
+  "estimated_duration": {"message":"片長：$duration$","placeholders":{"duration":{"content":"$1"}}},
+  "estimated_output_size": {"message":"約 $size$","placeholders":{"size":{"content":"$1"}}},
+  "download_options_opened": {"message":"已開啟儲存選項。"},
   "locale": {"message": "zh-TW"}
 }

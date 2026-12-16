@@ -156,5 +156,10 @@
   "stream_request_denied": {"message":"Der Server hat den Streamabruf abgelehnt. Prüfe den Zugriff im Videotab und suche erneut."},
   "stream_request_missing": {"message":"Die Streamadresse ist nicht verfügbar. Lade den Videotab neu und spiele das Video ab."},
   "player_without_source": {"message":"Der Player wurde erkannt. Starte das Video und suche erneut nach der Quelle."},
+  "save_options": {"message":"Speicheroptionen"},
+  "output_filename": {"message":"Dateiname"},
+  "estimated_duration": {"message":"Dauer: $duration$","placeholders":{"duration":{"content":"$1"}}},
+  "estimated_output_size": {"message":"Ca. $size$","placeholders":{"size":{"content":"$1"}}},
+  "download_options_opened": {"message":"Die Speicheroptionen sind geöffnet."},
   "locale": {"message": "de"}
 }

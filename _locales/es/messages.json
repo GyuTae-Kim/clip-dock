@@ -156,5 +156,10 @@
   "stream_request_denied": {"message":"El servidor rechazó la solicitud. Comprueba el acceso en la pestaña del vídeo y vuelve a buscar."},
   "stream_request_missing": {"message":"La dirección de la transmisión no está disponible. Recarga la pestaña y reproduce el vídeo."},
   "player_without_source": {"message":"Se encontró el reproductor. Reproduce el vídeo y vuelve a buscar su fuente."},
+  "save_options": {"message":"Opciones de guardado"},
+  "output_filename": {"message":"Nombre del archivo"},
+  "estimated_duration": {"message":"Duración: $duration$","placeholders":{"duration":{"content":"$1"}}},
+  "estimated_output_size": {"message":"Aprox. $size$","placeholders":{"size":{"content":"$1"}}},
+  "download_options_opened": {"message":"Se abrieron las opciones de guardado."},
   "locale": {"message": "es"}
 }

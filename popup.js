@@ -6,7 +6,8 @@ if (document.documentElement.lang === 'ko') {
 }
 
 const elements = Object.fromEntries(['site', 'count', 'media-list', 'empty', 'notice', 'protected', 'search',
-  'rescan', 'downloads', 'diagnostics', 'media-row', 'preview', 'preview-image', 'preview-title']
+  'rescan', 'downloads', 'diagnostics', 'media-row', 'preview', 'preview-image', 'preview-title',
+  'file-options', 'file-options-form', 'file-name', 'close-file-options']
   .map(id => [id, document.getElementById(id)]));
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
 const list = elements['media-list'];
@@ -21,6 +22,7 @@ const thumbnailCache = new Map();
 const rows = new Map();
 const expandedGroups = new Set();
 let detectionCode;
+let configuringFile;
 
 function displayThumbnail(row, src) {
   const { thumbnail, image, label } = row;
@@ -69,16 +71,17 @@ function showNotice(text, tone = '') {
 
 function updateSaveButton(row) {
   row.save.setAttribute('aria-disabled', String(Boolean(pendingDownload)));
+  row.options.setAttribute('aria-disabled', String(Boolean(pendingDownload)));
   row.save.toggleAttribute('data-pending', pendingDownload === row);
 }
 
-async function startDownload(row) {
+async function startDownload(row, options = {}) {
   if (pendingDownload) return;
   pendingDownload = row;
   rows.forEach(updateSaveButton);
   showNotice(t('starting_download'), 'busy');
   try {
-    const result = await chrome.runtime.sendMessage({ type: 'download', tabId: tab.id, id: row.id });
+    const result = await chrome.runtime.sendMessage({ type: 'download', tabId: tab.id, id: row.id, ...options });
     if (!result?.ok) throw new Error(result?.error || t('open_download_failed'));
     showNotice(result.notice || t('download_tab_opened'), 'success');
   } catch (error) {
@@ -94,6 +97,19 @@ function createRow(id, key) {
   const thumbnail = element.querySelector('.thumbnail');
   const image = thumbnail.querySelector('img');
   const row = { id, key, element, thumbnail, image, save: element.querySelector('.save') };
+  row.options = element.querySelector('.save-options');
+  row.options.textContent = t('save_options');
+  row.options.addEventListener('click', () => {
+    if (pendingDownload) return;
+    if (row.stream) {
+      void startDownload(row, { configure: true });
+      return;
+    }
+    configuringFile = row;
+    elements['file-name'].value = row.filename || row.label;
+    elements['file-options'].showModal();
+    elements['file-name'].select();
+  });
   row.related = element.querySelector('.related');
   row.related.addEventListener('click', () => {
     if (expandedGroups.has(row.group)) expandedGroups.delete(row.group);
@@ -122,6 +138,8 @@ function updateRow(row, item) {
   const size = item.size && (item.size < 1048576 ? sizeFormat.format(item.size / 1024) + ' KB' :
     sizeFormat.format(item.size / 1048576) + ' MB');
   row.label = item.label || t('video');
+  row.stream = stream;
+  row.filename = item.filename;
   row.group = item.group || item.id;
   row.searchText = [row.label, item.hostname, format].join(' ').normalize('NFKC').toLowerCase();
   row.element.querySelector('.format').textContent = format;
@@ -134,6 +152,8 @@ function updateRow(row, item) {
   source.textContent = source.title = item.hostname || '';
   row.save.textContent = stream ? t('combine_and_save') : t('save');
   row.save.setAttribute('aria-label', t('save_video_label', row.save.textContent, row.label));
+  row.options.hidden = !stream && !(item.kind === 'file' && item.ext);
+  row.options.setAttribute('aria-label', t('save_video_label', t('save_options'), row.label));
   displayThumbnail(row, thumbnailCache.get(row.key)?.src ?? row.image.getAttribute('src'));
   updateSaveButton(row);
 }
@@ -275,6 +295,15 @@ elements.search.addEventListener('input', () => {
   void loadThumbnails();
 });
 elements.downloads.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
+elements['file-options-form'].addEventListener('submit', event => {
+  event.preventDefault();
+  const row = configuringFile;
+  const filename = elements['file-name'].value;
+  elements['file-options'].close();
+  if (row && rows.get(row.id) === row) void startDownload(row, { filename });
+});
+elements['close-file-options'].addEventListener('click', () => elements['file-options'].close());
+elements['file-options'].addEventListener('close', () => { configuringFile = undefined; });
 list.addEventListener('scroll', () => { void loadThumbnails(); }, { passive: true });
 elements.preview.addEventListener('close', () => elements['preview-image'].removeAttribute('src'));
 if (tab) {

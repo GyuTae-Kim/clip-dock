@@ -1,0 +1,4 @@
+Clip Dock includes the unmodified Mediabunny 1.66.8 distribution.
+
+License: Mozilla Public License 2.0 (mediabunny-LICENSE.txt).
+Corresponding source: https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz

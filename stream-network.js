@@ -1,9 +1,16 @@
 import { t } from './i18n.js';
-import { httpUrl } from './media.js';
+import { httpUrl, isYouTubeUrl } from './media.js';
+
+export class YouTubeDownloadError extends Error {
+  constructor() {
+    super(t('youtube_unavailable'));
+  }
+}
 
 export function resolveUrl(value, base) {
   const url = httpUrl(value, base);
   if (!url) throw new Error(t('non_http_playlist_url'));
+  if (isYouTubeUrl(url)) throw new YouTubeDownloadError();
   return url.href;
 }
 

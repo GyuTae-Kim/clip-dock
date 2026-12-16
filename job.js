@@ -5,7 +5,7 @@ import { automaticDownload } from './automatic.js';
 import { saveBuffered } from './buffered.js';
 import { fileName } from './media.js';
 import { writeMovie } from './mux.js';
-import { makeFetch } from './stream-network.js';
+import { makeFetch, YouTubeDownloadError } from './stream-network.js';
 
 localizePage();
 
@@ -129,7 +129,7 @@ async function prepare() {
         profile = await openProfile(source, request);
         kind = source.kind;
       } catch (error) {
-        if (!job.tracks && !job.playback) throw error;
+        if (error instanceof YouTubeDownloadError || (!job.tracks && !job.playback)) throw error;
         hls?.dispose();
         hls = undefined;
         profile = job.tracks ? replayProfile() : { video: [{}], audio: [] };
@@ -253,7 +253,7 @@ async function save() {
         else await saveTracks(target, video, audio);
         return;
       } catch (error) {
-        if (controller.signal.aborted || (!job.tracks && !job.playback)) throw error;
+        if (error instanceof YouTubeDownloadError || controller.signal.aborted || (!job.tracks && !job.playback)) throw error;
         hls?.dispose();
         hls = undefined;
         ui.kind.textContent = t('player_segments');
@@ -263,7 +263,7 @@ async function save() {
             await saveTracks(target, replay.video[0], replay.audio[0]);
             return;
           } catch (replayError) {
-            if (!job.playback || controller.signal.aborted) throw replayError;
+            if (replayError instanceof YouTubeDownloadError || !job.playback || controller.signal.aborted) throw replayError;
           }
         } else if (!job.playback) throw error;
         await writeBuffer(target);

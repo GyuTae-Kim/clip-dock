@@ -5,12 +5,13 @@ import { automaticDownload } from './automatic.js';
 import { saveBuffered } from './buffered.js';
 import { fileName } from './media.js';
 import { writeMovie } from './mux.js';
+import { SegmentTransfer } from './segments.js';
 import { makeFetch, YouTubeDownloadError } from './stream-network.js';
 
 localizePage();
 
 const ui = Object.fromEntries(['kind', 'title', 'site', 'options', 'quality', 'audio', 'audio-field', 'status', 'progress',
-  'progress-box', 'progress-value', 'detail', 'retry', 'cancel', 'downloads', 'save']
+  'progress-box', 'progress-value', 'detail', 'retry', 'pause', 'transfer-note', 'storage-note', 'cancel', 'downloads', 'save']
   .map(id => [id, document.getElementById(id)]));
 const progressFormat = new Intl.NumberFormat(document.documentElement.lang, { style: 'percent' });
 const id = location.hash.slice(1);
@@ -21,6 +22,7 @@ let profile;
 let inputKind;
 let saving = false;
 let preparedFilename = '';
+let transfer;
 let segmentRequests = new Set();
 
 function state(status, detail = '', progress = null, tone = '') {
@@ -65,7 +67,13 @@ function updateAudio() {
 function requestFor(signal) {
   return makeFetch(signal, (address, range) => {
     if (saving) segmentRequests.add(address + '\n' + (range || ''));
-  });
+  }, () => transfer);
+}
+
+function toggleTransfer(paused, reason) {
+  ui.pause.textContent = t(paused ? 'resume_segments' : 'pause_segments');
+  ui['transfer-note'].textContent = reason ? t('segments_paused_error', reason) : t('segments_paused');
+  ui['transfer-note'].hidden = !paused;
 }
 
 async function primaryStream(alternatives, request) {
@@ -226,6 +234,18 @@ async function save() {
   const filename = preparedFilename || fileName(job.title, 'mp4');
   const delivery = new AbortController();
   const signal = preparedFilename ? delivery.signal : AbortSignal.any([controller.signal, delivery.signal]);
+  if (!preparedFilename && (inputKind === 'hls' || inputKind === 'dash' || inputKind === 'mse')) {
+    transfer = new SegmentTransfer(id, toggleTransfer);
+    const activeTransfer = transfer;
+    ui.pause.hidden = false;
+    void navigator.storage.estimate().then(({ quota, usage }) => {
+      if (transfer !== activeTransfer || !Number.isFinite(quota - usage)) return;
+      const available = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 })
+        .format(Math.max(0, quota - usage) / 1e9);
+      ui['storage-note'].textContent = t('temporary_storage_available', available);
+      ui['storage-note'].hidden = false;
+    }).catch(() => {});
+  }
   ui.quality.disabled = true;
   ui.audio.disabled = true;
   ui.cancel.hidden = false;
@@ -275,8 +295,13 @@ async function save() {
         await writeBuffer(target);
       }
     };
-    await automaticDownload(id, filename, signal, preparedFilename ? null : write, () => {
+    const finishMovie = async target => {
+      await write(target);
+      await transfer?.wait(signal);
+    };
+    await automaticDownload(id, filename, signal, preparedFilename ? null : finishMovie, () => {
       preparedFilename = filename;
+      ui.pause.hidden = true;
       state(t('chrome_saving'), filename);
     });
     preparedFilename = '';
@@ -301,6 +326,12 @@ async function save() {
     ui.cancel.removeEventListener('click', cancel);
     ui.cancel.hidden = true;
     ui.cancel.disabled = false;
+    ui.pause.hidden = true;
+    ui['storage-note'].hidden = true;
+    toggleTransfer(false);
+    const finishedTransfer = transfer;
+    transfer = undefined;
+    await finishedTransfer?.clear().catch(console.warn);
     ui.quality.disabled = Boolean(preparedFilename);
     ui.audio.disabled = Boolean(preparedFilename);
     ui.save.disabled = Boolean(preparedFilename) || controller.signal.aborted;
@@ -310,6 +341,10 @@ async function save() {
 
 ui.quality.addEventListener('change', updateAudio);
 ui.save.addEventListener('click', save);
+ui.pause.addEventListener('click', () => {
+  if (transfer?.pending) transfer.resume();
+  else transfer?.pause();
+});
 ui.downloads.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
 ui.retry.addEventListener('click', async () => {
   if (preparedFilename) return save();

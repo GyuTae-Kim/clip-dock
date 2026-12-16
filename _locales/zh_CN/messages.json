@@ -143,5 +143,11 @@
   "extension_description": {"message": "查找并保存当前标签页中的视频以及 HLS、DASH 流媒体。"},
   "mp4_ready_retry": {"message": "MP4 已准备就绪。请选择保存位置。"},
   "save_prepared_mp4": {"message": "选择 MP4 保存位置"},
+  "pause_segments": {"message":"暂停"},
+  "resume_segments": {"message":"继续下载"},
+  "segments_paused": {"message":"下载已暂停。"},
+  "segments_paused_error": {"message":"下载已暂停。$reason$","placeholders":{"reason":{"content":"$1"}}},
+  "segment_connection_lost": {"message":"下载视频片段时连接中断。"},
+  "temporary_storage_available": {"message":"Chrome 可用临时存储空间约 $size$ GB","placeholders":{"size":{"content":"$1"}}},
   "locale": {"message": "zh-CN"}
 }

@@ -1,4 +1,5 @@
 (() => {
+  const t = key => chrome.i18n.getMessage(key);
   const videoNodes = new Set();
   const observedRoots = new WeakSet();
   const resources = new Set();
@@ -286,15 +287,15 @@
     const maySeek = controls && replayVideos.has(video);
     const stillSelected = () => video?.isConnected && (video.currentSrc || video.src) === url;
     const checkVideo = () => {
-      if (!stillSelected()) throw new Error('원본 플레이어가 닫혔거나 다른 영상으로 바뀌었습니다.');
-      if (isProtected(video)) throw new Error('보호된 동영상은 이 방법으로 저장할 수 없습니다.');
+      if (!stillSelected()) throw new Error(t('player_changed'));
+      if (isProtected(video)) throw new Error(t('protected_video'));
     };
     const problems = {
-      busy: '이 영상의 조각을 이미 저장하고 있습니다. (CD-132-BUFFER-BUSY)',
-      format: '플레이어가 저장 가능한 형식과 다른 방식으로 조각을 전환했습니다. (CD-132-BUFFER-FORMAT)',
-      source: '원본 플레이어에 다시 연결할 수 없습니다. (CD-132-BUFFER-SOURCE)',
-      unavailable: '플레이어에서 저장할 수 있는 조각 형식을 찾지 못했습니다. (CD-140-BUFFER-TYPE)',
-      storage: 'Chrome이 브라우저의 임시 조각을 읽을 수 없습니다. (CD-140-BUFFER-STORAGE)',
+      busy: t('buffer_busy') + ' (CD-132-BUFFER-BUSY)',
+      format: t('buffer_format') + ' (CD-132-BUFFER-FORMAT)',
+      source: t('buffer_source') + ' (CD-132-BUFFER-SOURCE)',
+      unavailable: t('buffer_unavailable') + ' (CD-140-BUFFER-TYPE)',
+      storage: t('buffer_storage') + ' (CD-140-BUFFER-STORAGE)',
     };
     const session = crypto.getRandomValues(new Uint32Array(4)).join('-');
     let ack = false;
@@ -353,8 +354,8 @@
         if (!ack) await nextBufferUpdate(signal);
       }
       throw new Error(maySeek
-        ? '백그라운드 플레이어에서 다음 조각이 들어오지 않았습니다. (CD-140-BUFFER-GAP)'
-        : '원본 플레이어가 아직 나머지 조각을 받지 못했습니다. (CD-140-BUFFER-PASSIVE)');
+        ? t('buffer_gap') + ' (CD-140-BUFFER-GAP)'
+        : t('buffer_passive') + ' (CD-140-BUFFER-PASSIVE)');
     } finally {
       window.postMessage({ signal: 'clip-dock-buffer-stop', token: session, url, session }, '*');
     }
@@ -422,13 +423,13 @@
   async function saveBlob({ url, filename }) {
     const video = selectedVideo(url);
     if (!video || !url.startsWith('blob:') || isProtected(video)) {
-      throw new Error('현재 플레이어에서 이 파일을 열 수 없습니다.');
+      throw new Error(t('player_file_unavailable'));
     }
     const response = await fetch(url, { signal: AbortSignal.timeout(2000) }).catch(() => null);
     if (!response?.ok) {
       const replay = await replayPlan(url);
       if (!video.isConnected || (video.currentSrc || video.src) !== url || isProtected(video)) {
-        throw new Error('현재 플레이어에서 이 파일을 열 수 없습니다.');
+        throw new Error(t('player_file_unavailable'));
       }
       return { stream: true, ...replay, video: signature(video), frameUrl: location.href };
     }
@@ -437,7 +438,7 @@
     const extensions = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
       'video/ogg': 'ogv', 'video/x-matroska': 'mkv', 'video/x-m4v': 'mp4' };
     if (mime && mime !== 'application/octet-stream' && !mime.startsWith('video/')) {
-      throw new Error('다운로드할 수 있는 동영상 Blob을 찾지 못했습니다.');
+      throw new Error(t('blob_missing'));
     }
     const anchor = document.createElement('a');
     anchor.href = url;

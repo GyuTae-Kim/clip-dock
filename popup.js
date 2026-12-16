@@ -1,3 +1,6 @@
+import { localizePage, t } from './i18n.js';
+localizePage();
+
 const elements = Object.fromEntries(['site', 'count', 'media-list', 'empty', 'notice', 'rescan', 'downloads', 'media-row',
   'preview', 'preview-image', 'preview-title']
   .map(id => [id, document.getElementById(id)]));
@@ -15,7 +18,7 @@ function displayThumbnail(row, src) {
   if (!src) image.removeAttribute('src');
   image.hidden = !src;
   thumbnail.disabled = !src;
-  thumbnail.setAttribute('aria-label', label + (src ? ' 썸네일 확대' : ' 썸네일 없음'));
+  thumbnail.setAttribute('aria-label', src ? t('enlarge_thumbnail', label) : t('no_thumbnail', label));
 }
 
 async function loadThumbnails() {
@@ -58,17 +61,17 @@ function render(data) {
   const signature = JSON.stringify(data);
   if (lastRender === signature) return;
   lastRender = signature;
-  elements.site.textContent = data.site || '현재 탭';
-  elements.count.textContent = data.items.length + '개';
+  elements.site.textContent = data.site || t('current_tab');
+  elements.count.textContent = t('video_count', data.items.length);
   rows.clear();
   const children = data.items.map(item => {
     const row = elements['media-row'].content.firstElementChild.cloneNode(true);
     const stream = item.kind === 'hls' || item.kind === 'dash';
-    row.querySelector('.format').textContent = { hls: 'HLS', dash: 'DASH', blob: 'BLOB', file: item.ext.toUpperCase() || '파일' }[item.kind];
+    row.querySelector('.format').textContent = { hls: 'HLS', dash: 'DASH', blob: 'BLOB', file: item.ext.toUpperCase() || t('file') }[item.kind];
     row.querySelector('.media-title').textContent = item.label;
     row.querySelector('.media-title').title = item.label;
     row.querySelector('.media-meta').textContent = [
-      stream ? '조각 합치기' : '',
+      stream ? t('combine_segments') : '',
       item.height ? item.width + '×' + item.height : '',
       item.size ? (item.size / 1048576).toFixed(1) + ' MB' : '',
       item.hostname,
@@ -91,8 +94,8 @@ function render(data) {
       elements.preview.showModal();
     });
     const button = row.querySelector('.save');
-    button.textContent = stream ? '합쳐서 저장' : '저장';
-    button.setAttribute('aria-label', item.label + ' ' + button.textContent);
+    button.textContent = stream ? t('combine_and_save') : t('save');
+    button.setAttribute('aria-label', t('save_video_label', button.textContent, item.label));
     button.addEventListener('click', async () => {
       if (busy) return;
       busy = true;
@@ -100,7 +103,7 @@ function render(data) {
       showNotice('');
       try {
         const result = await chrome.runtime.sendMessage({ type: 'download', tabId: tab.id, id: item.id });
-        if (!result?.ok) throw new Error(result?.error || '다운로드를 열 수 없습니다.');
+        if (!result?.ok) throw new Error(result?.error || t('open_download_failed'));
         showNotice(result.notice || '');
       } catch (error) {
         showNotice(error.message, true);
@@ -121,13 +124,13 @@ function render(data) {
   list.scrollTop = scroll;
   elements.empty.hidden = data.items.length > 0 && !data.protected;
   if (!data.supported) {
-    elements.empty.textContent = '동영상이 열린 웹사이트 탭에서 실행해 주세요.';
+    elements.empty.textContent = t('open_from_video_tab');
   } else if (data.protected) {
-    elements.empty.textContent = '보호된 플레이어가 감지되었습니다.';
+    elements.empty.textContent = t('protected_player');
   } else if (data.sawFragments) {
-    elements.empty.textContent = '동영상 조각을 찾았습니다. 재생목록도 찾을 수 있도록 페이지를 새로고침한 뒤 영상을 재생해 주세요.';
+    elements.empty.textContent = t('segments_detected');
   } else {
-    elements.empty.textContent = '영상을 재생해 주세요. 플레이어가 조각을 요청하면 여기에 표시됩니다.';
+    elements.empty.textContent = t('play_to_detect');
   }
 }
 
@@ -136,7 +139,7 @@ async function refresh(type) {
   inFlight = true;
   try {
     const data = await chrome.runtime.sendMessage({ type, tabId: tab.id });
-    if (!data?.ok) throw new Error(data?.error || '현재 탭을 확인할 수 없습니다.');
+    if (!data?.ok) throw new Error(data?.error || t('tab_check_failed'));
     render(data);
     void loadThumbnails();
   } catch (error) {

@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { BlobSource, Input, MATROSKA, MP4 } from './vendor/mediabunny.min.mjs';
 import { writeMovie } from './mux.js';
 import { httpUrl } from './media.js';
@@ -30,7 +31,7 @@ function collect(playback, signal, onProgress, onParts) {
     }
     function closed() {
       chrome.runtime.lastError;
-      finish(new Error('원본 영상 탭과의 연결이 닫혔습니다. (CD-132-BUFFER-TAB)'));
+      finish(new Error(t('buffer_tab_closed') + ' (CD-132-BUFFER-TAB)'));
     }
     function cancel() { finish(signal.reason); }
     port.onMessage.addListener(receive);
@@ -109,12 +110,12 @@ export async function saveBuffered(id, playback, file, signal, onProgress, onWri
     const stored = new Map();
     const inputs = [];
     async function writeParts(parts) {
-      if (!Array.isArray(parts)) throw new Error('플레이어 조각을 Chrome에서 전달받지 못했습니다. (CD-132-BUFFER-TRANSFER)');
+      if (!Array.isArray(parts)) throw new Error(t('buffer_transfer_failed') + ' (CD-132-BUFFER-TRANSFER)');
       for (const { index, key, blob } of parts) {
         signal.throwIfAborted();
         if (![0, 1].includes(index) || !(blob instanceof Blob) || !blob.size ||
             !(key === null || typeof key === 'bigint' || Number.isSafeInteger(key))) {
-          throw new Error('플레이어 조각을 Chrome에서 전달받지 못했습니다. (CD-132-BUFFER-TRANSFER)');
+          throw new Error(t('buffer_transfer_failed') + ' (CD-132-BUFFER-TRANSFER)');
         }
         if (!stored.has(index)) {
           const handle = await directory.getFileHandle(String(index), { create: true });
@@ -132,7 +133,7 @@ export async function saveBuffered(id, playback, file, signal, onProgress, onWri
       const { duration, tracks } = await collectWithoutMovingOriginal(id, playback, signal, onProgress, writeParts);
       if (!Number.isFinite(duration) || duration <= 0 || !Array.isArray(tracks) ||
           tracks.length < 1 || tracks.length > 2 || tracks.length !== stored.size) {
-        throw new Error('저장할 플레이어 조각이 비어 있습니다. (CD-132-BUFFER-TRANSFER)');
+        throw new Error(t('buffer_empty') + ' (CD-132-BUFFER-TRANSFER)');
       }
       for (const [index, { offset, mime }] of tracks.entries()) {
         signal.throwIfAborted();
@@ -149,12 +150,12 @@ export async function saveBuffered(id, playback, file, signal, onProgress, onWri
         const audio = await input.getPrimaryAudioTrack();
         if (video) output.push({ track: video, offset });
         if (audio && (!video || inputs.length === 1)) output.push({ track: audio, offset });
-        if (mime.startsWith('video/') ? !video : !audio) throw new Error('플레이어 조각에서 영상 또는 음성 트랙을 찾지 못했습니다.');
+        if (mime.startsWith('video/') ? !video : !audio) throw new Error(t('buffer_no_track'));
       }
       onWrite();
       await writeMovie(output, file, signal, () => {}, duration);
     } catch (error) {
-      if (error.name === 'QuotaExceededError') throw new Error('Chrome의 임시 디스크 공간이 부족합니다. (CD-132-BUFFER-DISK)');
+      if (error.name === 'QuotaExceededError') throw new Error(t('buffer_disk_full') + ' (CD-132-BUFFER-DISK)');
       throw error;
     } finally {
       for (const { input } of inputs) input.dispose();

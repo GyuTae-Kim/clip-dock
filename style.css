@@ -68,7 +68,7 @@ button:disabled { cursor: default; opacity: .5; }
 .media-meta { color: var(--muted); font-size: 11px; margin-top: 4px; }
 .save { color: var(--on-mint); background: var(--mint); border-color: var(--mint); font-size: 12px; }
 .save:hover:not(:disabled) { background: #cbfae6; }
-.empty { color: var(--muted); padding: 14px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; line-height: 1.65; word-break: keep-all; }
+.empty { color: var(--muted); padding: 14px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
 .media-list:not(:empty) + .empty { margin-top: 8px; }
 .notice { color: var(--mint); font-size: 12px; padding: 9px 3px 0; line-height: 1.6; }
 .error { color: var(--alert); }
@@ -89,7 +89,8 @@ button:disabled { cursor: default; opacity: .5; }
 .options select { width: 100%; }
 .progress-box { margin-top: 20px; border: 1px solid var(--border); background: var(--panel); border-radius: 9px; padding: 14px; line-height: 1.5; }
 .status { font-weight: 640; overflow-wrap: anywhere; }
-.detail { color: var(--muted); margin-top: 6px; font-size: 12px; word-break: keep-all; }
+.detail { color: var(--muted); margin-top: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.empty:lang(ko), .detail:lang(ko) { word-break: keep-all; }
 progress { display: block; width: 100%; height: 7px; margin-top: 10px; accent-color: var(--mint); }
 .job-actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 9px; flex-wrap: wrap; }
 .job-actions button { min-height: 38px; padding: 0 14px; font-size: 13px; }

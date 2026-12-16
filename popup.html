@@ -1,32 +1,32 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>클립 도크</title>
+  <title data-i18n="brand"></title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="popup">
   <header class="header">
     <img src="icons/48.png" width="36" height="36" alt="">
     <div class="header-text">
-      <h1>클립 도크</h1>
-      <p id="site">현재 탭 확인 중</p>
+      <h1 data-i18n="brand"></h1>
+      <p id="site" data-i18n="checking_tab"></p>
     </div>
-    <button id="rescan" class="icon-button" type="button" title="다시 찾기" aria-label="다시 찾기">↻</button>
+    <button id="rescan" class="icon-button" type="button" data-i18n-title="rescan" data-i18n-label="rescan">↻</button>
   </header>
   <main class="popup-main">
     <div class="section-bar">
-      <h2>이 탭의 동영상</h2>
-      <span id="count" class="count" aria-live="polite">0개</span>
+      <h2 data-i18n="videos_on_tab"></h2>
+      <span id="count" class="count" aria-live="polite"></span>
     </div>
     <ul id="media-list" class="media-list"></ul>
-    <p id="empty" class="empty" role="status">동영상을 찾는 중입니다.</p>
+    <p id="empty" class="empty" role="status" data-i18n="finding_videos"></p>
     <p id="notice" class="notice" role="status" hidden></p>
   </main>
   <footer class="footer">
     <span>↓</span>
-    <button id="downloads" class="link-button" type="button">Chrome 다운로드</button>
+    <button id="downloads" class="link-button" type="button" data-i18n="chrome_downloads"></button>
   </footer>
   <template id="media-row">
     <li class="media-row">
@@ -41,7 +41,7 @@
           <p class="media-meta"></p>
         </div>
       </div>
-      <button class="save" type="button">저장</button>
+      <button class="save" type="button"></button>
     </li>
   </template>
   <dialog id="preview" aria-labelledby="preview-title">
@@ -50,7 +50,7 @@
     </div>
     <div class="preview-footer">
       <p id="preview-title" dir="auto"></p>
-      <form method="dialog"><button type="submit">닫기</button></form>
+      <form method="dialog"><button type="submit" data-i18n="close"></button></form>
     </div>
   </dialog>
   <script src="popup.js" type="module"></script>

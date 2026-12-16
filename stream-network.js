@@ -1,8 +1,9 @@
+import { t } from './i18n.js';
 import { httpUrl } from './media.js';
 
 export function resolveUrl(value, base) {
   const url = httpUrl(value, base);
-  if (!url) throw new Error('재생목록에 HTTP(S) 이외의 주소가 있습니다.');
+  if (!url) throw new Error(t('non_http_playlist_url'));
   return url.href;
 }
 
@@ -23,8 +24,8 @@ export function makeFetch(signal, onSegment = () => {}) {
 
 export async function manifestText(url, request) {
   const response = await request(url);
-  if (!response.ok) throw new Error('재생목록 응답 오류 (HTTP ' + response.status + '). 영상 탭에서 다시 재생해 주세요.');
-  if (!response.body) throw new Error('재생목록 응답이 비어 있습니다.');
+  if (!response.ok) throw new Error(t('playlist_http_error', response.status));
+  if (!response.body) throw new Error(t('empty_playlist_response'));
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let size = 0;
@@ -34,7 +35,7 @@ export async function manifestText(url, request) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 4 * 1024 * 1024) throw new Error('재생목록이 4 MiB를 초과합니다.');
+      if (size > 4 * 1024 * 1024) throw new Error(t('playlist_size_limit'));
       text += decoder.decode(value, { stream: true });
     }
   } finally {

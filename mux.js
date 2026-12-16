@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import {
   EncodedAudioPacketSource, EncodedPacketSink, EncodedVideoPacketSource,
   Mp4OutputFormat, Output, StreamTarget,
@@ -13,7 +14,7 @@ function cover(ranges, start, end) {
     last++;
   }
   ranges.splice(first, last - first, [start, end]);
-  if (ranges.length > 512) throw new Error('조각 사이에 빈 구간이 너무 많습니다. (CD-130-BUFFER-TIME)');
+  if (ranges.length > 512) throw new Error(t('too_many_gaps') + ' (CD-130-BUFFER-TIME)');
 }
 
 export async function writeMovie(tracks, file, signal, onTime, expectedDuration = null) {
@@ -24,7 +25,7 @@ export async function writeMovie(tracks, file, signal, onTime, expectedDuration 
       track.getCodec(), track.getDecoderConfig(), track.getFirstTimestampOrNull(),
     ]);
     if (!supported.includes(codec) || !decoderConfig || start === null) {
-      throw new Error('이 스트림의 코덱을 MP4에 담을 수 없습니다.');
+      throw new Error(t('unsupported_mp4_codec'));
     }
     const video = track.isVideoTrack();
     const source = video ? new EncodedVideoPacketSource(codec) : new EncodedAudioPacketSource(codec);
@@ -62,10 +63,10 @@ export async function writeMovie(tracks, file, signal, onTime, expectedDuration 
         if (stream.video) onTime(timestamp + packet.duration);
       }
       stream.source.close();
-      if (!hasPackets) throw new Error('스트림 조각에서 읽을 수 있는 데이터가 없습니다.');
+      if (!hasPackets) throw new Error(t('no_stream_data'));
       if (expectedDuration && (ranges.length !== 1 || ranges[0][0] > 0.24 ||
           Math.abs(ranges[0][1] - expectedDuration) > 0.5)) {
-        throw new Error('조각을 합친 결과에 빠진 재생 구간이 있습니다. (CD-130-BUFFER-TIME)');
+        throw new Error(t('output_has_gaps') + ' (CD-130-BUFFER-TIME)');
       }
     });
     await Promise.all(pumps);

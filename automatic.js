@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 async function waitForDownload(id, signal) {
   return new Promise((resolve, reject) => {
     function finish(error) {
@@ -8,7 +9,7 @@ async function waitForDownload(id, signal) {
     }
     function check(state, error) {
       if (state === 'complete') finish();
-      else if (state === 'interrupted') finish(new Error('Chrome 다운로드가 중단되었습니다' + (error ? ' (' + error + ').' : '.')));
+      else if (state === 'interrupted') finish(new Error(error ? t('interrupted_with_reason', error) : t('interrupted')));
     }
     function changed(delta) {
       if (delta.id === id) check(delta.state?.current, delta.error?.current);
@@ -24,7 +25,7 @@ async function waitForDownload(id, signal) {
       return;
     }
     chrome.downloads.search({ id }).then(([item]) => {
-      if (!item) finish(new Error('Chrome 다운로드 내역을 찾을 수 없습니다.'));
+      if (!item) finish(new Error(t('chrome_download_missing')));
       else check(item.state, item.error);
     }, finish);
   });

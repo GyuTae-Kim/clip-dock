@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>스트림 다운로드 · 클립 도크</title>
+  <title data-i18n="job_title"></title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="job">
@@ -11,29 +11,29 @@
     <header class="header">
       <img src="icons/48.png" width="42" height="42" alt="">
       <div class="header-text">
-        <p>클립 도크</p>
-        <h1>스트림 다운로드</h1>
+        <p data-i18n="brand"></p>
+        <h1 data-i18n="stream_download"></h1>
       </div>
       <span id="kind" class="format" hidden></span>
     </header>
     <div class="job-body">
-      <h2 id="title" dir="auto">동영상 확인 중</h2>
+      <h2 id="title" dir="auto" data-i18n="checking_video"></h2>
       <p id="site" class="muted"></p>
       <div id="options" class="options" hidden>
-        <label for="quality">화질</label>
+        <label for="quality" data-i18n="quality"></label>
         <select id="quality"></select>
-        <label for="audio" id="audio-label" hidden>음성</label>
+        <label for="audio" id="audio-label" hidden data-i18n="audio"></label>
         <select id="audio" hidden></select>
       </div>
       <div class="progress-box">
-        <p id="status" class="status" role="status">재생목록을 불러오는 중…</p>
-        <progress id="progress" max="1" aria-label="파일 저장 진행률"></progress>
-        <p id="detail" class="detail">동영상 조각과 트랙 정보를 확인하고 있습니다.</p>
+        <p id="status" class="status" role="status" data-i18n="loading_playlist"></p>
+        <progress id="progress" max="1" data-i18n-label="save_progress"></progress>
+        <p id="detail" class="detail" data-i18n="checking_segments"></p>
       </div>
       <div class="job-actions">
-        <button id="retry" type="button" hidden>재생목록 다시 열기</button>
-        <button id="cancel" type="button" hidden>취소</button>
-        <button id="save" class="save" type="button" disabled>MP4 저장</button>
+        <button id="retry" type="button" hidden data-i18n="reopen_playlist"></button>
+        <button id="cancel" type="button" hidden data-i18n="cancel"></button>
+        <button id="save" class="save" type="button" disabled data-i18n="save_mp4"></button>
       </div>
     </div>
   </main>

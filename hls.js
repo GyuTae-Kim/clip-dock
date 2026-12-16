@@ -1,19 +1,20 @@
+import { t } from './i18n.js';
 import { BufferSource, CustomPathedSource, HLS_FORMATS, Input, UrlSource } from './vendor/mediabunny.min.mjs';
 import { manifestText, resolveUrl } from './stream-network.js';
 
 function preparePlaylist(text, base, playlists) {
   const lines = text.trim().split(/\r?\n/).map(line => line.trim());
-  if (lines[0] !== '#EXTM3U') throw new Error('올바른 HLS 재생목록을 받지 못했습니다.');
+  if (lines[0] !== '#EXTM3U') throw new Error(t('hls_invalid'));
   if (lines.some(line => /^#EXT-X-SESSION-KEY:/.test(line) ||
       (/^#EXT-X-KEY:/.test(line) && !/(?:^#EXT-X-KEY:|,)\s*METHOD=NONE(?:\s*,|\s*$)/.test(line)))) {
-    throw new Error('암호화된 HLS 스트림은 지원하지 않습니다.');
+    throw new Error(t('hls_encrypted'));
   }
   if (lines.some(line => /^#EXT-X-(?:GAP|SKIP|I-FRAMES-ONLY)(?::|$)/.test(line))) {
-    throw new Error('누락된 조각이 있거나 미리보기 전용인 HLS 스트림입니다.');
+    throw new Error(t('hls_incomplete'));
   }
   const master = lines.some(line => line.startsWith('#EXT-X-STREAM-INF:'));
   if (!master && !lines.includes('#EXT-X-ENDLIST')) {
-    throw new Error('실시간 HLS입니다. 모든 조각이 확정된 다시보기 영상에서 저장할 수 있습니다.');
+    throw new Error(t('hls_live'));
   }
   let variantNext = false;
   const rewritten = [];

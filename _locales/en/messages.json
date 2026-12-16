@@ -143,5 +143,11 @@
   "extension_description": {"message": "Find and save videos and HLS/DASH streams from the current tab."},
   "mp4_ready_retry": {"message": "The MP4 is ready. Choose where to save it."},
   "save_prepared_mp4": {"message": "Choose where to save MP4"},
+  "pause_segments": {"message":"Pause"},
+  "resume_segments": {"message":"Resume"},
+  "segments_paused": {"message":"Download paused."},
+  "segments_paused_error": {"message":"Download paused. $reason$","placeholders":{"reason":{"content":"$1"}}},
+  "segment_connection_lost": {"message":"A segment download lost its connection."},
+  "temporary_storage_available": {"message":"Chrome temporary storage available: about $size$ GB","placeholders":{"size":{"content":"$1"}}},
   "locale": {"message": "en"}
 }

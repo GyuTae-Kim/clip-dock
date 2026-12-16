@@ -14,16 +14,19 @@ export function resolveUrl(value, base) {
   return url.href;
 }
 
-export function makeFetch(signal, onSegment = () => {}) {
+export function makeFetch(signal, onSegment = () => {}, getTransfer = () => null) {
   return async (input, init, segment = false) => {
     const address = input instanceof Request ? input.url : String(input);
     resolveUrl(address);
-    const response = await fetch(input, {
-      ...init,
-      credentials: 'include',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(60_000), ...[init?.signal].filter(Boolean)]),
-    });
-    if (response.url) resolveUrl(response.url);
+    const combined = init?.signal ? AbortSignal.any([signal, init.signal]) : signal;
+    const fetchResource = async fetchSignal => {
+      const response = await fetch(input, { ...init, credentials: 'include', signal: fetchSignal });
+      if (response.url) resolveUrl(response.url);
+      return response;
+    };
+    const transfer = segment && getTransfer();
+    const response = transfer ? await transfer.request(fetchResource, combined) :
+      await fetchResource(AbortSignal.any([combined, AbortSignal.timeout(60_000)]));
     if (segment && response.ok) onSegment(address, new Headers(init?.headers).get('range'));
     return response;
   };

@@ -143,5 +143,11 @@
   "extension_description": {"message": "尋找並儲存目前分頁中的影片和 HLS、DASH 串流。"},
   "mp4_ready_retry": {"message": "MP4 已準備就緒。請選擇儲存位置。"},
   "save_prepared_mp4": {"message": "選擇 MP4 儲存位置"},
+  "pause_segments": {"message":"暫停"},
+  "resume_segments": {"message":"繼續下載"},
+  "segments_paused": {"message":"下載已暫停。"},
+  "segments_paused_error": {"message":"下載已暫停。$reason$","placeholders":{"reason":{"content":"$1"}}},
+  "segment_connection_lost": {"message":"下載影片片段時連線中斷。"},
+  "temporary_storage_available": {"message":"Chrome 可用暫存空間約 $size$ GB","placeholders":{"size":{"content":"$1"}}},
   "locale": {"message": "zh-TW"}
 }

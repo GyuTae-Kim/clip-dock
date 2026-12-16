@@ -402,6 +402,7 @@ chrome.tabs.onRemoved.addListener(async tabId => {
   const root = await navigator.storage.getDirectory();
   const temporaryFiles = [
     ['buffer-parts-' + id, true], ['tracks-' + id, true], ['download-' + id + '.mp4', false],
+    ['network-parts-' + id, true],
   ];
   await Promise.all(temporaryFiles.map(([name, recursive]) => navigator.locks.request(name, async () => {
     await root.removeEntry(name, { recursive }).catch(error => {

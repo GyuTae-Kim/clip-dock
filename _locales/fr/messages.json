@@ -143,5 +143,11 @@
   "extension_description": {"message": "Détectez et enregistrez les vidéos et les flux HLS/DASH de l’onglet actif."},
   "mp4_ready_retry": {"message": "Le MP4 est prêt. Choisissez où l’enregistrer."},
   "save_prepared_mp4": {"message": "Choisir où enregistrer le MP4"},
+  "pause_segments": {"message":"Mettre en pause"},
+  "resume_segments": {"message":"Reprendre"},
+  "segments_paused": {"message":"Téléchargement en pause."},
+  "segments_paused_error": {"message":"Téléchargement en pause. $reason$","placeholders":{"reason":{"content":"$1"}}},
+  "segment_connection_lost": {"message":"La connexion a été interrompue pendant le téléchargement d’un segment."},
+  "temporary_storage_available": {"message":"Espace temporaire disponible dans Chrome : environ $size$ Go","placeholders":{"size":{"content":"$1"}}},
   "locale": {"message": "fr"}
 }

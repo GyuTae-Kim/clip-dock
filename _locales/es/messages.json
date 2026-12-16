@@ -143,5 +143,11 @@
   "extension_description": {"message": "Detecta y guarda vídeos y transmisiones HLS/DASH de la pestaña actual."},
   "mp4_ready_retry": {"message": "El MP4 está listo. Elige dónde guardarlo."},
   "save_prepared_mp4": {"message": "Elegir dónde guardar el MP4"},
+  "pause_segments": {"message":"Pausar"},
+  "resume_segments": {"message":"Reanudar"},
+  "segments_paused": {"message":"Descarga en pausa."},
+  "segments_paused_error": {"message":"Descarga en pausa. $reason$","placeholders":{"reason":{"content":"$1"}}},
+  "segment_connection_lost": {"message":"Se interrumpió la conexión al descargar un segmento."},
+  "temporary_storage_available": {"message":"Espacio temporal disponible en Chrome: unos $size$ GB","placeholders":{"size":{"content":"$1"}}},
   "locale": {"message": "es"}
 }

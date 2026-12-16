@@ -143,5 +143,11 @@
   "extension_description": {"message": "現在のタブの動画や HLS・DASH ストリームを検出して保存します。"},
   "mp4_ready_retry": {"message": "MP4の準備ができました。保存先を選択してください。"},
   "save_prepared_mp4": {"message": "MP4の保存先を選ぶ"},
+  "pause_segments": {"message":"一時停止"},
+  "resume_segments": {"message":"再開"},
+  "segments_paused": {"message":"ダウンロードを一時停止しました。"},
+  "segments_paused_error": {"message":"ダウンロードを一時停止しました。$reason$","placeholders":{"reason":{"content":"$1"}}},
+  "segment_connection_lost": {"message":"動画の一部を取得中に接続が切れました。"},
+  "temporary_storage_available": {"message":"Chrome の一時保存領域の空き：約 $size$ GB","placeholders":{"size":{"content":"$1"}}},
   "locale": {"message": "ja"}
 }

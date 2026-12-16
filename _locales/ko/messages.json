@@ -141,5 +141,7 @@
   "save_mp4": {"message": "MP4 저장"},
   "extension_name": {"message": "동영상 다운로더 – 클립도크"},
   "extension_description": {"message": "현재 탭의 동영상과 HLS·DASH 스트림을 찾아 저장합니다."},
+  "mp4_ready_retry": {"message": "MP4를 합쳤습니다. 저장 위치를 선택하세요."},
+  "save_prepared_mp4": {"message": "MP4 저장 위치 선택"},
   "locale": {"message": "ko"}
 }

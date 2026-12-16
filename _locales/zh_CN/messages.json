@@ -141,5 +141,7 @@
   "save_mp4": {"message": "保存 MP4"},
   "extension_name": {"message": "视频下载器 – Clip Dock"},
   "extension_description": {"message": "查找并保存当前标签页中的视频以及 HLS、DASH 流媒体。"},
+  "mp4_ready_retry": {"message": "MP4 已准备就绪。请选择保存位置。"},
+  "save_prepared_mp4": {"message": "选择 MP4 保存位置"},
   "locale": {"message": "zh-CN"}
 }

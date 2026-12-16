@@ -20,6 +20,7 @@ let hls;
 let profile;
 let inputKind;
 let saving = false;
+let preparedFilename = '';
 let segmentRequests = new Set();
 
 function state(status, detail = '', progress = null, tone = '') {
@@ -117,6 +118,7 @@ async function prepare() {
   ui.save.disabled = true;
   ui.save.hidden = true;
   ui.retry.hidden = true;
+  ui.retry.textContent = t('reopen_playlist');
   ui.downloads.hidden = true;
   ui.options.hidden = true;
   state(t('loading_playlist'), t('checking_segments'));
@@ -216,34 +218,38 @@ async function saveTracks(file, video, audio) {
 }
 
 async function save() {
-  if (!profile || saving) return;
+  if ((!profile && !preparedFilename) || saving) return;
   saving = true;
   ui.save.disabled = true;
+  ui.retry.hidden = true;
   ui.downloads.hidden = true;
-  const filename = fileName(job.title, 'mp4');
+  const filename = preparedFilename || fileName(job.title, 'mp4');
+  const delivery = new AbortController();
+  const signal = preparedFilename ? delivery.signal : AbortSignal.any([controller.signal, delivery.signal]);
   ui.quality.disabled = true;
   ui.audio.disabled = true;
   ui.cancel.hidden = false;
   segmentRequests = new Set();
-  state(t('receiving_segments'), t('keep_download_tab_open'));
+  if (!preparedFilename) state(t('receiving_segments'), t('keep_download_tab_open'));
   let canceled = false;
   const cancel = () => {
     canceled = true;
     ui.cancel.disabled = true;
-    controller.abort();
+    if (preparedFilename) delivery.abort();
+    else controller.abort();
   };
   const warnOnClose = event => { event.preventDefault(); event.returnValue = ''; };
   ui.cancel.addEventListener('click', cancel, { once: true });
   addEventListener('beforeunload', warnOnClose);
   try {
-    const video = selectedVideo();
-    const audio = audioChoices()[Number(ui.audio.value)];
     const writeBuffer = target => saveBuffered(id, job.playback, target, controller.signal,
       ({ duration, covered }) => state(t('receiving_player_segments'),
         duration ? t('time_progress', Math.floor(covered), Math.ceil(duration)) : t('keep_source_tab_open'),
         duration ? Math.min(0.9, covered / duration * 0.9) : null),
       () => state(t('combining_av_segments'), '', 0.93));
     const write = async target => {
+      const video = selectedVideo();
+      const audio = audioChoices()[Number(ui.audio.value)];
       if (inputKind === 'buffer') {
         await writeBuffer(target);
         return;
@@ -269,25 +275,35 @@ async function save() {
         await writeBuffer(target);
       }
     };
-    await automaticDownload(id, filename, controller.signal, write,
-      () => state(t('chrome_saving'), filename));
+    await automaticDownload(id, filename, signal, preparedFilename ? null : write, () => {
+      preparedFilename = filename;
+      state(t('chrome_saving'), filename);
+    });
+    preparedFilename = '';
     state(t('save_complete'), filename, 1, 'success');
     ui.downloads.hidden = false;
   } catch (error) {
-    state(canceled ? t('save_canceled') : t('save_failed'),
-      canceled ? '' : error.message, false, canceled ? '' : 'error');
-    controller.abort();
-    hls?.dispose();
-    hls = undefined;
+    if (preparedFilename && error.name !== 'NotFoundError') {
+      state(t('mp4_ready_retry'), canceled ? filename : error.message, false, 'ready');
+      ui.retry.textContent = t('save_prepared_mp4');
+    } else {
+      preparedFilename = '';
+      state(canceled ? t('save_canceled') : t('save_failed'),
+        canceled ? '' : error.message, false, canceled ? '' : 'error');
+      controller.abort();
+      hls?.dispose();
+      hls = undefined;
+      ui.retry.textContent = t('reopen_playlist');
+    }
     ui.retry.hidden = false;
   } finally {
     removeEventListener('beforeunload', warnOnClose);
     ui.cancel.removeEventListener('click', cancel);
     ui.cancel.hidden = true;
     ui.cancel.disabled = false;
-    ui.quality.disabled = false;
-    ui.audio.disabled = false;
-    ui.save.disabled = controller.signal.aborted;
+    ui.quality.disabled = Boolean(preparedFilename);
+    ui.audio.disabled = Boolean(preparedFilename);
+    ui.save.disabled = Boolean(preparedFilename) || controller.signal.aborted;
     saving = false;
   }
 }
@@ -296,6 +312,7 @@ ui.quality.addEventListener('change', updateAudio);
 ui.save.addEventListener('click', save);
 ui.downloads.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
 ui.retry.addEventListener('click', async () => {
+  if (preparedFilename) return save();
   if (await prepare() && job.kind === 'blob') await save();
 });
 try {

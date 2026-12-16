@@ -35,20 +35,24 @@ export async function automaticDownload(id, filename, signal, write, onDownload)
   const root = await navigator.storage.getDirectory();
   const name = 'download-' + id + '.mp4';
   await navigator.locks.request(name, { signal }, async () => {
-    const handle = await root.getFileHandle(name, { create: true });
-    try {
-      await write(handle);
-      signal.throwIfAborted();
-      const url = URL.createObjectURL(await handle.getFile());
+    const handle = await root.getFileHandle(name, { create: Boolean(write) });
+    if (write) {
       try {
-        onDownload();
-        const downloadId = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
-        await waitForDownload(downloadId, signal);
-      } finally {
-        URL.revokeObjectURL(url);
+        await write(handle);
+      } catch (error) {
+        await root.removeEntry(name).catch(console.warn);
+        throw error;
       }
-    } finally {
-      await root.removeEntry(name).catch(console.warn);
     }
+    const url = URL.createObjectURL(await handle.getFile());
+    try {
+      onDownload();
+      signal.throwIfAborted();
+      const downloadId = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: !write });
+      await waitForDownload(downloadId, signal);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    await root.removeEntry(name).catch(console.warn);
   });
 }

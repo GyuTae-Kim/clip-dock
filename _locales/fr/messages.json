@@ -141,5 +141,7 @@
   "save_mp4": {"message": "Enregistrer le MP4"},
   "extension_name": {"message": "Téléchargeur de vidéos – Clip Dock"},
   "extension_description": {"message": "Détectez et enregistrez les vidéos et les flux HLS/DASH de l’onglet actif."},
+  "mp4_ready_retry": {"message": "Le MP4 est prêt. Choisissez où l’enregistrer."},
+  "save_prepared_mp4": {"message": "Choisir où enregistrer le MP4"},
   "locale": {"message": "fr"}
 }

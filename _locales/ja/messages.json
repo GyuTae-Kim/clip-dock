@@ -141,5 +141,7 @@
   "save_mp4": {"message": "MP4 を保存"},
   "extension_name": {"message": "動画ダウンローダー – Clip Dock"},
   "extension_description": {"message": "現在のタブの動画や HLS・DASH ストリームを検出して保存します。"},
+  "mp4_ready_retry": {"message": "MP4の準備ができました。保存先を選択してください。"},
+  "save_prepared_mp4": {"message": "MP4の保存先を選ぶ"},
   "locale": {"message": "ja"}
 }

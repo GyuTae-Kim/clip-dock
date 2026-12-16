@@ -58,6 +58,7 @@ details { border: 1px solid var(--border); padding: .7rem .85rem; background: va
 details + details { margin-top: .5rem; }
 summary { cursor: pointer; font-weight: 670; }
 details p { color: var(--muted); margin-top: .55rem; font-size: .94rem; }
+ins.adsbygoogle[data-ad-status="unfilled"] { display: none !important; }
 .site-footer { border-top: 1px solid var(--border); font-size: .88rem; color: var(--muted); }
 .site-footer .shell { padding-block: 1.5rem; }
 .policy { max-width: 47rem; padding-block: 2.5rem 3.6rem; }

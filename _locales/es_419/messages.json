@@ -149,5 +149,12 @@
   "segments_paused_error": {"message":"Descarga en pausa. $reason$","placeholders":{"reason":{"content":"$1"}}},
   "segment_connection_lost": {"message":"Se interrumpió la conexión al descargar un segmento."},
   "temporary_storage_available": {"message":"Espacio temporal disponible en Chrome: unos $size$ GB","placeholders":{"size":{"content":"$1"}}},
+  "show_related_sources": {"message":"Otras fuentes ($count$)","placeholders":{"count":{"content":"$1"}}},
+  "hide_related_sources": {"message":"Ocultar otras fuentes"},
+  "copy_detection_diagnostics": {"message":"Copiar código de detección"},
+  "detection_diagnostics_copied": {"message":"Código de detección copiado."},
+  "stream_request_denied": {"message":"El servidor rechazó la solicitud. Comprueba el acceso en la pestaña del video y vuelve a buscar."},
+  "stream_request_missing": {"message":"La dirección de la transmisión no está disponible. Recarga la pestaña y reproduce el video."},
+  "player_without_source": {"message":"Se encontró el reproductor. Reproduce el video y vuelve a buscar su fuente."},
   "locale": {"message": "es-419"}
 }

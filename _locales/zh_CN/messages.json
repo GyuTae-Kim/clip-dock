@@ -149,5 +149,12 @@
   "segments_paused_error": {"message":"下载已暂停。$reason$","placeholders":{"reason":{"content":"$1"}}},
   "segment_connection_lost": {"message":"下载视频片段时连接中断。"},
   "temporary_storage_available": {"message":"Chrome 可用临时存储空间约 $size$ GB","placeholders":{"size":{"content":"$1"}}},
+  "show_related_sources": {"message":"其他来源（$count$ 个）","placeholders":{"count":{"content":"$1"}}},
+  "hide_related_sources": {"message":"收起其他来源"},
+  "copy_detection_diagnostics": {"message":"复制检测代码"},
+  "detection_diagnostics_copied": {"message":"检测代码已复制。"},
+  "stream_request_denied": {"message":"服务器拒绝了流请求。请在视频标签页检查访问权限并重新扫描。"},
+  "stream_request_missing": {"message":"流地址不可用。请重新加载视频标签页并开始播放。"},
+  "player_without_source": {"message":"已找到播放器。请开始播放，再次扫描以查找来源。"},
   "locale": {"message": "zh-CN"}
 }

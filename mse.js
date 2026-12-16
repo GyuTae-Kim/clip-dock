@@ -2,6 +2,7 @@
   if (!window.MediaSource || !window.SourceBuffer) return;
 
   const mediaSources = new Map();
+  const blobSources = new WeakMap();
   const declaredDurations = new WeakMap();
   const buffers = new WeakMap();
   const responses = new WeakMap();
@@ -75,6 +76,7 @@
     const url = Reflect.apply(nativeCreateUrl, this, args);
     if (args[0] instanceof MediaSource) {
       mediaSources.set(url, new WeakRef(args[0]));
+      blobSources.set(args[0], { url, linked: new Set() });
       if (mediaSources.size > 24) mediaSources.delete(mediaSources.keys().next().value);
     }
     return url;
@@ -100,7 +102,7 @@
   const nativeAddBuffer = MediaSource.prototype.addSourceBuffer;
   MediaSource.prototype.addSourceBuffer = function (...args) {
     const buffer = Reflect.apply(nativeAddBuffer, this, args);
-    const track = { mime: String(args[0]).split(';', 1)[0].toLowerCase(), pieces: [], valid: true };
+    const track = { source: this, mime: String(args[0]).split(';', 1)[0].toLowerCase(), pieces: [], valid: true };
     buffers.set(buffer, track);
     clipDockMseBuffer.add(this, buffer, track.mime);
     buffer.addEventListener('error', () => { track.valid = false; });
@@ -127,6 +129,11 @@
       track.pieces.length = 0;
     } else {
       track.pieces.push(piece);
+      const blob = blobSources.get(track.source);
+      if (blob && track.mime.startsWith('video/') && blob.linked.size < 16 && !blob.linked.has(piece.url)) {
+        blob.linked.add(piece.url);
+        window.postMessage({ signal: 'clip-dock-media-piece', blob: blob.url, segment: piece.url }, '*');
+      }
     }
     return result;
   };

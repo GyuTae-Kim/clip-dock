@@ -149,5 +149,12 @@
   "segments_paused_error": {"message":"Download pausado. $reason$","placeholders":{"reason":{"content":"$1"}}},
   "segment_connection_lost": {"message":"A conexão caiu ao baixar um segmento."},
   "temporary_storage_available": {"message":"Espaço temporário no Chrome: cerca de $size$ GB","placeholders":{"size":{"content":"$1"}}},
+  "show_related_sources": {"message":"Outras fontes ($count$)","placeholders":{"count":{"content":"$1"}}},
+  "hide_related_sources": {"message":"Ocultar outras fontes"},
+  "copy_detection_diagnostics": {"message":"Copiar código de detecção"},
+  "detection_diagnostics_copied": {"message":"Código de detecção copiado."},
+  "stream_request_denied": {"message":"O servidor recusou a solicitação do stream. Verifique o acesso na aba do vídeo e procure novamente."},
+  "stream_request_missing": {"message":"O endereço do stream está indisponível. Recarregue a aba do vídeo e inicie a reprodução."},
+  "player_without_source": {"message":"O player foi encontrado. Inicie a reprodução e procure novamente pela fonte."},
   "locale": {"message": "pt-BR"}
 }

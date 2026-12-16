@@ -149,5 +149,12 @@
   "segments_paused_error": {"message":"다운로드를 일시정지했습니다. $reason$","placeholders":{"reason":{"content":"$1"}}},
   "segment_connection_lost": {"message":"동영상 조각을 받는 중 연결이 끊겼습니다."},
   "temporary_storage_available": {"message":"Chrome 임시 저장 여유 약 $size$ GB","placeholders":{"size":{"content":"$1"}}},
+  "show_related_sources": {"message":"다른 소스 $count$개","placeholders":{"count":{"content":"$1"}}},
+  "hide_related_sources": {"message":"다른 소스 접기"},
+  "copy_detection_diagnostics": {"message":"감지 진단 코드 복사"},
+  "detection_diagnostics_copied": {"message":"감지 진단 코드를 복사했습니다."},
+  "stream_request_denied": {"message":"서버가 스트림 요청을 거부했습니다. 동영상 탭에서 접근할 수 있는지 확인하고 다시 찾아 주세요."},
+  "stream_request_missing": {"message":"스트림 주소를 사용할 수 없습니다. 동영상 탭을 새로고침하고 재생해 주세요."},
+  "player_without_source": {"message":"플레이어를 찾았습니다. 영상을 재생한 뒤 다시 찾기를 눌러 원본을 확인하세요."},
   "locale": {"message": "ko"}
 }

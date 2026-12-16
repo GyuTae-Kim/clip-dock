@@ -108,6 +108,9 @@ button:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: .55; }
   border-radius: 12px;
   background: var(--panel);
 }
+.media-row[data-alternative] { margin-inline-start: 20px; }
+.related { width: max-content; margin-top: 3px; min-height: 26px; padding-inline: 0; }
+.diagnostics { margin-top: 8px; display: block; width: 100%; }
 .thumbnail {
   width: 100%;
   min-height: 0;

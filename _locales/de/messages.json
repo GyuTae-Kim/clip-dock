@@ -149,5 +149,12 @@
   "segments_paused_error": {"message":"Download pausiert. $reason$","placeholders":{"reason":{"content":"$1"}}},
   "segment_connection_lost": {"message":"Die Verbindung beim Laden eines Segments wurde unterbrochen."},
   "temporary_storage_available": {"message":"Chrome-Zwischenspeicher frei: ca. $size$ GB","placeholders":{"size":{"content":"$1"}}},
+  "show_related_sources": {"message":"Weitere Quellen ($count$)","placeholders":{"count":{"content":"$1"}}},
+  "hide_related_sources": {"message":"Weitere Quellen ausblenden"},
+  "copy_detection_diagnostics": {"message":"Diagnosecode kopieren"},
+  "detection_diagnostics_copied": {"message":"Diagnosecode kopiert."},
+  "stream_request_denied": {"message":"Der Server hat den Streamabruf abgelehnt. Prüfe den Zugriff im Videotab und suche erneut."},
+  "stream_request_missing": {"message":"Die Streamadresse ist nicht verfügbar. Lade den Videotab neu und spiele das Video ab."},
+  "player_without_source": {"message":"Der Player wurde erkannt. Starte das Video und suche erneut nach der Quelle."},
   "locale": {"message": "de"}
 }

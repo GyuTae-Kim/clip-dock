@@ -149,5 +149,12 @@
   "segments_paused_error": {"message":"Téléchargement en pause. $reason$","placeholders":{"reason":{"content":"$1"}}},
   "segment_connection_lost": {"message":"La connexion a été interrompue pendant le téléchargement d’un segment."},
   "temporary_storage_available": {"message":"Espace temporaire disponible dans Chrome : environ $size$ Go","placeholders":{"size":{"content":"$1"}}},
+  "show_related_sources": {"message":"Autres sources ($count$)","placeholders":{"count":{"content":"$1"}}},
+  "hide_related_sources": {"message":"Masquer les autres sources"},
+  "copy_detection_diagnostics": {"message":"Copier le code de détection"},
+  "detection_diagnostics_copied": {"message":"Code de détection copié."},
+  "stream_request_denied": {"message":"Le serveur a refusé l’accès au flux. Vérifiez l’accès dans l’onglet vidéo, puis relancez la recherche."},
+  "stream_request_missing": {"message":"L’adresse du flux est indisponible. Rechargez l’onglet vidéo et lancez la lecture."},
+  "player_without_source": {"message":"Le lecteur a été détecté. Lancez la lecture et relancez la recherche de la source."},
   "locale": {"message": "fr"}
 }

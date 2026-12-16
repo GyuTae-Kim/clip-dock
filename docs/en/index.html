@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video Downloader – Clip Dock | Setup and help</title>
+  <meta name="description" content="Install Clip Dock and try it on an original sample video. Get help with HLS, DASH, thumbnails, Incognito mode, and download errors.">
+  <link rel="alternate" hreflang="en" href="./">
+  <link rel="alternate" hreflang="ko" href="../index.html">
+  <link rel="icon" href="../assets/icon.png">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-line">
+      <a class="brand" href="index.html"><img src="../assets/icon.png" alt="" width="32" height="32">Clip Dock</a>
+      <nav class="nav" aria-label="Site navigation">
+        <a href="#install">Installation</a>
+        <a href="#help">Troubleshooting</a>
+        <a href="privacy.html">Privacy</a>
+        <a class="locale" href="../index.html" lang="ko" hreflang="ko">한국어</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="shell hero-grid">
+        <div>
+          <h1>Video Downloader<span class="name">Clip Dock</span></h1>
+          <p>Find videos in the current Chrome tab. Save files and on-demand HLS or DASH streams you have permission to download. Clip Dock assembles stream segments into an MP4.</p>
+          <div class="actions">
+            <a class="button" href="#install">Installation guide</a>
+            <a class="secondary" href="https://github.com/GyuTae-Kim/clip-dock">View source on GitHub</a>
+          </div>
+        </div>
+        <figure class="sample" id="sample">
+          <video controls playsinline preload="none" poster="../assets/sample.jpg" aria-label="Silent sample video for testing downloads"><source src="../assets/clip-dock-sample.mp4" type="video/mp4">The sample video cannot be played.</video>
+          <figcaption><strong>Try saving this video</strong><span>Original sample · MP4 · 4 sec</span></figcaption>
+        </figure>
+      </div>
+    </section>
+    <section class="shell content" id="install">
+      <div>
+        <h2>Install in Chrome</h2>
+        <p class="intro">Load the unpacked folder in Chrome’s developer mode. The extension follows Chrome’s display language.</p>
+      </div>
+      <div>
+        <ol class="steps">
+          <li>Download and extract the <a href="https://github.com/GyuTae-Kim/clip-dock/archive/refs/heads/main.zip">source ZIP</a>.</li>
+          <li>Enter <code>chrome://extensions</code> in Chrome’s address bar and enable Developer mode.</li>
+          <li>Choose <strong>Load unpacked</strong> and select the folder containing <code>manifest.json</code>.</li>
+          <li>Pin <strong>Video Downloader – Clip Dock</strong> from Chrome’s extensions menu.</li>
+        </ol>
+      </div>
+    </section>
+    <section class="shell content" id="use">
+      <div>
+        <h2>Save the sample video</h2>
+        <p class="intro">This original video was created for testing Clip Dock. You may download it to try the extension.</p>
+      </div>
+      <div>
+        <ol class="steps">
+          <li>Reload this page if it was open before you installed the extension.</li>
+          <li>Play the <a href="#sample">sample video</a>, then open Clip Dock.</li>
+          <li>Look for <code>clip-dock-sample.mp4</code>. Select the thumbnail for a larger preview.</li>
+          <li>Select <strong>Save</strong> and look for the MP4 in Chrome Downloads.</li>
+        </ol>
+        <p class="tip">Use Clip Dock on content you own or have permission to download.</p>
+      </div>
+    </section>
+    <section class="shell content" id="help">
+      <div>
+        <h2>Troubleshoot a download</h2>
+        <p class="intro">If these steps do not help, include your Chrome version and the displayed diagnostic code in a <a href="https://github.com/GyuTae-Kim/clip-dock/issues/new">GitHub issue</a>. Keep private video URLs and account details out of the report.</p>
+      </div>
+      <div>
+        <details>
+          <summary>No videos appear in the list</summary>
+          <p>Reload the original tab, play the video, and select Scan again. Protected videos and encrypted streams are unsupported. For a live stream, try the replay after all its segments are available.</p>
+        </details>
+        <details>
+          <summary>How to save an HLS or DASH stream as one MP4</summary>
+          <p>Select <strong>Merge and save</strong> on the HLS or DASH entry. Pick the quality and audio in the download tab, then select <strong>Save MP4</strong>. Keep that tab open until the file is saved.</p>
+        </details>
+        <details>
+          <summary>How to save in Incognito</summary>
+          <p>Open Clip Dock’s details in Chrome and enable <strong>Allow in Incognito</strong>. Start the download from the video tab in Incognito so it runs in that mode. Look in Chrome’s download location for the saved file.</p>
+        </details>
+        <details>
+          <summary>A player segment or Blob download fails</summary>
+          <p>Direct recovery of encoded player segments requires Chrome 148 or later. Keep the source and download tabs open. Clip Dock may use a helper tab in the same mode if it needs more segments. If Chrome reports that temporary disk space is low, check the available storage on that drive.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="shell">
+      <span>Clip Dock · GyuTae-Kim</span>
+      <nav class="nav" aria-label="Footer">
+        <a href="https://github.com/GyuTae-Kim/clip-dock">GitHub</a>
+        <a href="privacy.html">Privacy</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

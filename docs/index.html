@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>동영상 다운로더 – 클립도크 | 설치 및 사용 안내</title>
+  <meta name="description" content="클립도크를 설치하고 직접 만든 예제 영상으로 저장 기능을 확인하세요. HLS·DASH, 썸네일, 시크릿 모드와 다운로드 오류를 안내합니다.">
+  <link rel="alternate" hreflang="en" href="en/index.html">
+  <link rel="alternate" hreflang="ko" href="./">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 바로 가기</a>
+  <header class="site-header">
+    <div class="shell header-line">
+      <a class="brand" href="index.html"><img src="assets/icon.png" alt="" width="32" height="32">클립도크</a>
+      <nav class="nav" aria-label="사이트 메뉴">
+        <a href="#install">설치</a>
+        <a href="#help">문제 해결</a>
+        <a href="privacy.html">개인정보</a>
+        <a class="locale" href="en/index.html" lang="en" hreflang="en">English</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="shell hero-grid">
+        <div>
+          <h1>동영상 다운로더<span class="name">클립도크</span></h1>
+          <p>현재 Chrome 탭에서 동영상을 찾고, 저장 권한이 있는 파일이나 HLS·DASH 스트림을 저장합니다. 스트리밍 영상은 조각을 이어 붙여 MP4로 만듭니다.</p>
+          <div class="actions">
+            <a class="button" href="#install">설치 방법</a>
+            <a class="secondary" href="https://github.com/GyuTae-Kim/clip-dock">GitHub에서 소스 보기</a>
+          </div>
+        </div>
+        <figure class="sample" id="sample">
+          <video controls playsinline preload="none" poster="assets/sample.jpg" aria-label="다운로드를 시험할 수 있는 무음 예제 영상"><source src="assets/clip-dock-sample.mp4" type="video/mp4">예제 영상을 재생할 수 없습니다.</video>
+          <figcaption><strong>저장 연습용 영상</strong><span>직접 제작 · MP4 · 4초</span></figcaption>
+        </figure>
+      </div>
+    </section>
+    <section class="shell content" id="install">
+      <div>
+        <h2>Chrome에 설치하기</h2>
+        <p class="intro">압축을 푼 폴더를 Chrome의 개발자 모드에서 불러옵니다. 확장 프로그램의 언어는 Chrome 표시 언어를 따릅니다.</p>
+      </div>
+      <div>
+        <ol class="steps">
+          <li><a href="https://github.com/GyuTae-Kim/clip-dock/archive/refs/heads/main.zip">소스 ZIP</a>을 받아 압축을 풉니다.</li>
+          <li>Chrome 주소창에 <code>chrome://extensions</code>를 입력하고 개발자 모드를 켭니다.</li>
+          <li><strong>압축해제된 확장 프로그램을 로드합니다</strong>를 누른 뒤 <code>manifest.json</code>이 있는 폴더를 선택합니다.</li>
+          <li>Chrome 확장 메뉴에서 <strong>동영상 다운로더 – 클립도크</strong>를 고정합니다.</li>
+        </ol>
+      </div>
+    </section>
+    <section class="shell content" id="use">
+      <div>
+        <h2>예제 영상 저장하기</h2>
+        <p class="intro">위 영상은 클립도크의 저장 동작을 확인할 수 있도록 직접 만들었습니다. 연습용으로 다운로드할 수 있습니다.</p>
+      </div>
+      <div>
+        <ol class="steps">
+          <li>설치 전에 이 페이지를 열었다면 먼저 새로고침합니다.</li>
+          <li><a href="#sample">예제 영상</a>을 재생한 뒤 클립도크를 엽니다.</li>
+          <li>목록에서 <code>clip-dock-sample.mp4</code>를 찾습니다. 썸네일을 눌러 영상을 확인할 수 있습니다.</li>
+          <li><strong>저장</strong>을 누르고 Chrome의 다운로드 목록에서 MP4를 확인합니다.</li>
+        </ol>
+        <p class="tip">본인이 제작했거나 다운로드 허가를 받은 콘텐츠에 사용하세요.</p>
+      </div>
+    </section>
+    <section class="shell content" id="help">
+      <div>
+        <h2>다운로드 문제 해결</h2>
+        <p class="intro">아래 방법을 사용해 보고 문제가 이어지면 Chrome 버전과 화면에 표시된 진단 코드를 <a href="https://github.com/GyuTae-Kim/clip-dock/issues/new">GitHub 이슈</a>에 남겨 주세요. 비공개 영상 주소와 계정 정보는 공유하지 마세요.</p>
+      </div>
+      <div>
+        <details>
+          <summary>목록에 동영상이 보이지 않아요</summary>
+          <p>영상 탭을 새로고침하고 영상이 재생된 뒤 확장 프로그램에서 다시 찾기를 누릅니다. 보호된 영상과 암호화 스트림은 지원 범위 밖입니다. 실시간 스트림은 모든 조각이 확정된 다시보기에서 시도하세요.</p>
+        </details>
+        <details>
+          <summary>HLS나 DASH를 하나의 MP4로 저장하려면</summary>
+          <p>목록에서 HLS나 DASH 항목의 <strong>합쳐서 저장</strong>을 누릅니다. 다운로드 탭에서 화질과 음성을 선택하고 <strong>MP4 저장</strong>을 누른 뒤, 저장 완료가 표시될 때까지 탭을 열어 두세요.</p>
+        </details>
+        <details>
+          <summary>시크릿 창에서 저장하려면</summary>
+          <p>Chrome에서 클립도크의 세부정보를 열고 <strong>시크릿 모드에서 허용</strong>을 켭니다. 시크릿 창의 영상 탭에서 저장을 누르면 같은 모드에서 처리됩니다. 저장된 파일은 Chrome 다운로드 위치에서 확인할 수 있습니다.</p>
+        </details>
+        <details>
+          <summary>플레이어 조각이나 Blob 파일을 저장할 수 없어요</summary>
+          <p>인코딩된 플레이어 조각을 직접 받아오는 기능은 Chrome 148 이상에서 지원됩니다. 원본 영상 탭과 다운로드 탭을 열어 두세요. 이미 받은 조각이 부족한 경우 클립도크가 같은 모드의 보조 탭을 사용합니다. 임시 디스크 공간이 부족하다는 메시지가 나오면 저장 공간을 확인하세요.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="shell">
+      <span>클립도크 · GyuTae-Kim</span>
+      <nav class="nav" aria-label="하단 메뉴">
+        <a href="https://github.com/GyuTae-Kim/clip-dock">GitHub</a>
+        <a href="privacy.html">개인정보 처리 안내</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

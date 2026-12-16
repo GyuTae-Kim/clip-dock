@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = {
     "manifest.json", "popup.html", "job.html", "style.css",
     "automatic.js", "background.js", "buffered.js", "dash.js", "detect.js", "hls.js",
-    "i18n.js", "job.js", "media.js", "mse-buffer.js", "mse.js", "mux.js", "popup.js",
+    "i18n.js", "job.js", "media-groups.js", "media.js", "mse-buffer.js", "mse.js", "mux.js", "popup.js",
     "segments.js", "sniff.js", "stream-network.js", "vendor/mediabunny.min.mjs", "vendor/mediabunny-LICENSE.txt",
     "vendor/mediabunny-NOTICE.txt",
 }

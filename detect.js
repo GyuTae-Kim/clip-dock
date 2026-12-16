@@ -4,12 +4,15 @@
   const observedRoots = new WeakSet();
   const resources = new Set();
   const manifests = new Map();
+  const videoKeys = new WeakMap();
+  const mediaPieces = new Map();
   const observedResources = new Set();
   const encryptedVideos = new WeakSet();
   const replayVideos = new WeakSet();
   const resourcePattern = /\.(?:m3u8|mpd|mp4|m4v|webm|mov|ogv|mkv|avi|mpg|mpeg|flv)(?:[?#]|$)/i;
   let reportTimer;
   let lastSignature = '';
+  let nextVideoKey = 0;
 
   function isProtected(video) {
     return Boolean(video.mediaKeys) || encryptedVideos.has(video);
@@ -71,18 +74,22 @@
       }
       if (videos.length >= 24) continue;
       const activeUrl = video.currentSrc || video.src;
-      const sources = activeUrl
-        ? [{ url: activeUrl, mime: '' }]
-        : Array.from(video.querySelectorAll('source[src]'), source => ({ url: source.src, mime: source.type }));
+      const sources = activeUrl ? [{ url: activeUrl, mime: '' }] : [];
+      if (!video.src && !activeUrl.startsWith('blob:')) {
+        sources.push(...Array.from(video.querySelectorAll('source[src]'), source => ({ url: source.src, mime: source.type })));
+      }
+      if (!videoKeys.has(video)) videoKeys.set(video, ++nextVideoKey);
       const protectedPlayback = isProtected(video);
       videos.push({
         sources: sources.filter(source => source.url.length <= 8192).slice(0, 8),
         protected: protectedPlayback,
         width: video.videoWidth,
         height: video.videoHeight,
+        player: videoKeys.get(video),
       });
     }
-    const snapshot = { videos, resources: [...resources], manifests: [...manifests] };
+    const snapshot = { videos, resources: [...resources], manifests: [...manifests],
+      pieces: [...mediaPieces].map(([url, pieces]) => [url, [...pieces]]) };
     const signature = JSON.stringify(snapshot);
     if (lastSignature === signature) return;
     try {
@@ -96,9 +103,28 @@
   window.addEventListener('message', event => {
     if (event.source !== window || event.origin !== location.origin) return;
     const data = event.data;
+    if (data?.signal === 'clip-dock-media-piece' && typeof data.blob === 'string' &&
+        data.blob.startsWith('blob:') && data.blob.length <= 4096 && typeof data.segment === 'string' &&
+        /^https?:\/\//.test(data.segment) && data.segment.length <= 4096) {
+      if (!mediaPieces.has(data.blob)) {
+        if (mediaPieces.size >= 24) mediaPieces.delete(mediaPieces.keys().next().value);
+        mediaPieces.set(data.blob, new Set());
+      }
+      const pieces = mediaPieces.get(data.blob);
+      if (pieces.size < 16 && !pieces.has(data.segment)) {
+        pieces.add(data.segment);
+        scheduleReport();
+      }
+      return;
+    }
     if (data?.signal !== 'clip-dock-manifest' || typeof data.url !== 'string' || data.url.length > 8192 ||
-        !['hls', 'dash'].includes(data.format) || manifests.has(data.url)) return;
-    manifests.set(data.url, data.format);
+        !['hls', 'dash'].includes(data.format)) return;
+    const validLinks = list => Array.isArray(list) ? list.slice(0, 16).filter(url =>
+      typeof url === 'string' && url.length <= 4096 && /^https?:\/\//.test(url)) : [];
+    const variants = validLinks(data.variants);
+    const segments = validLinks(data.segments);
+    if (manifests.has(data.url) && !variants.length && !segments.length) return;
+    manifests.set(data.url, [data.format, variants, segments]);
     if (manifests.size > 24) manifests.delete(manifests.keys().next().value);
     scheduleReport();
   });

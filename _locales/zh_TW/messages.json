@@ -149,5 +149,12 @@
   "segments_paused_error": {"message":"下載已暫停。$reason$","placeholders":{"reason":{"content":"$1"}}},
   "segment_connection_lost": {"message":"下載影片片段時連線中斷。"},
   "temporary_storage_available": {"message":"Chrome 可用暫存空間約 $size$ GB","placeholders":{"size":{"content":"$1"}}},
+  "show_related_sources": {"message":"其他來源（$count$ 個）","placeholders":{"count":{"content":"$1"}}},
+  "hide_related_sources": {"message":"收合其他來源"},
+  "copy_detection_diagnostics": {"message":"複製偵測代碼"},
+  "detection_diagnostics_copied": {"message":"偵測代碼已複製。"},
+  "stream_request_denied": {"message":"伺服器拒絕了串流請求。請在影片分頁檢查存取權限並重新掃描。"},
+  "stream_request_missing": {"message":"串流位址無法使用。請重新載入影片分頁並開始播放。"},
+  "player_without_source": {"message":"已找到播放器。請開始播放，再次掃描以尋找來源。"},
   "locale": {"message": "zh-TW"}
 }

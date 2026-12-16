@@ -1,5 +1,6 @@
 import { t } from './i18n.js';
 import { fileName, httpUrl, isYouTubeUrl, labelFromUrl, mediaInfo } from './media.js';
+import { groupMedia } from './media-groups.js';
 
 const queues = new Map();
 const privateContext = chrome.extension.inIncognitoContext;
@@ -41,10 +42,20 @@ chrome.tabs.onRemoved.addListener(tabId => {
   inTab(tabId, key => chrome.storage.session.remove(key)).catch(reportError);
 });
 chrome.webRequest.onHeadersReceived.addListener(details => {
-  if (details.tabId < 0 || details.method !== 'GET' || details.statusCode < 200 || details.statusCode >= 300 ||
+  if (details.tabId < 0 || details.method !== 'GET' ||
       details.initiator === extensionOrigin.slice(0, -1)) return;
   const url = httpUrl(details.url);
   if (!url || isYouTubeUrl(url) || isYouTubeUrl(httpUrl(details.initiator))) return;
+  if (details.statusCode < 200 || details.statusCode >= 300) {
+    if (![401, 403, 404, 410].includes(details.statusCode) || !/\.(?:mpd|m3u8)$/i.test(url.pathname)) return;
+    inTab(details.tabId, async key => {
+      const state = await readState(key);
+      if (state.sourceIssue === details.statusCode) return;
+      state.sourceIssue = details.statusCode;
+      await writeState(key, state);
+    }).catch(reportError);
+    return;
+  }
   const headers = new Map((details.responseHeaders || []).map(header => [header.name.toLowerCase(), header.value]));
   const mime = headers.get('content-type') || '';
   const size = Number(headers.get('content-range')?.split('/').pop() || headers.get('content-length')) || 0;
@@ -58,8 +69,10 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
       if (state.sawFragments) return;
       state.sawFragments = true;
     } else {
+      const recovered = state.sourceIssue && ['hls', 'dash'].includes(info.kind);
+      if (recovered) delete state.sourceIssue;
       const previous = state.network.find(item => item.url === url.href);
-      if (previous && previous.kind === info.kind && previous.ext === info.ext && previous.size >= size) return;
+      if (!recovered && previous && previous.kind === info.kind && previous.ext === info.ext && previous.size >= size) return;
       state.network = state.network.filter(item => item.url !== url.href);
       state.network.unshift({
         ...info, size, url: url.href, frameId: details.frameId, documentId: details.documentId, source: 'network',
@@ -80,24 +93,42 @@ async function storeFrame(message, sender) {
     if (!(sender.frameId in state.frames) && Object.keys(state.frames).length >= 20) return;
     const videos = message.videos.slice(0, 24);
     const media = [];
+    const playlists = [];
+    const pieces = [];
+    let linkBytes = 0;
+    function links(values) {
+      if (!Array.isArray(values)) return [];
+      return values.slice(0, 16).flatMap(value => {
+        if (typeof value !== 'string' || value.length > 4096 || linkBytes + value.length > 32_768) return [];
+        const url = httpUrl(value);
+        if (!url || isYouTubeUrl(url)) return [];
+        linkBytes += value.length;
+        return [url.href];
+      });
+    }
     for (const video of videos) {
       if (video.protected) continue;
       for (const source of video.sources) {
         const url = httpUrl(source.url);
         const info = url && mediaInfo(url, source.mime, 'element');
         if (info) {
-          media.push({ ...info, url: url.href, width: video.width, height: video.height, source: 'element' });
+          media.push({ ...info, url: url.href, width: video.width, height: video.height, source: 'element', player: video.player });
         } else if (source.url.startsWith('blob:')) {
-          media.push({ kind: 'blob', ext: '', url: source.url, width: video.width, height: video.height, source: 'element' });
+          media.push({ kind: 'blob', ext: '', url: source.url, width: video.width, height: video.height, source: 'element', player: video.player });
         }
       }
     }
     const protectedFrame = videos.some(video => video.protected);
     if (!protectedFrame) {
-      for (const [value, kind] of (message.manifests || []).slice(0, 24)) {
+      for (const [value, metadata] of (message.manifests || []).slice(0, 24)) {
+        const [kind, variants, segments] = Array.isArray(metadata) ? metadata : [metadata];
         const url = httpUrl(value);
         if (!url || isYouTubeUrl(url) || !['hls', 'dash'].includes(kind)) continue;
         media.push({ kind, ext: kind === 'hls' ? 'm3u8' : 'mpd', url: url.href, source: 'buffer' });
+        if (kind === 'hls') playlists.push([url.href, links(variants), links(segments)]);
+      }
+      for (const [blob, values] of (message.pieces || []).slice(0, 24)) {
+        if (media.some(item => item.kind === 'blob' && item.url === blob)) pieces.push([blob, links(values)]);
       }
       for (const value of message.resources.slice(0, 24)) {
         const url = httpUrl(value);
@@ -108,9 +139,12 @@ async function storeFrame(message, sender) {
     const frame = {
       documentId: sender.documentId,
       protected: protectedFrame,
+      hasPlayer: Boolean(videos.length),
       media: media.slice(0, 24),
+      playlists,
+      pieces,
     };
-    if (!frame.media.length && !frame.protected && !state.frames[sender.frameId]) return;
+    if (!frame.media.length && !frame.hasPlayer && !state.frames[sender.frameId]) return;
     state.frames[sender.frameId] = frame;
     await writeState(key, state);
   });
@@ -343,14 +377,17 @@ async function dispatch(message, sender) {
     return { previews: await getThumbnails(tabId, items, message.ids) };
   }
   if (message.type === 'list' || message.type === 'rescan') {
+    const frames = Object.values(state.frames);
     return {
       title,
       site: page?.hostname || '',
       supported,
       sawFragments: state.sawFragments,
-      protected: Object.values(state.frames).some(frame => frame.protected),
-      items: items.map(({ url, label, hostname, kind, ext, width, height, size, documentId }) =>
-        ({ id: url, label, hostname, kind, ext, width, height, size, documentId })),
+      protected: frames.some(frame => frame.protected),
+      hasPlayer: frames.some(frame => frame.hasPlayer),
+      sourceIssue: state.sourceIssue,
+      items: groupMedia(items, state.frames).map(({ url, label, hostname, kind, ext, width, height, size, documentId, group }) =>
+        ({ id: url, label, hostname, kind, ext, width, height, size, documentId, group })),
     };
   }
   const item = items.find(candidate => candidate.url === message.id);

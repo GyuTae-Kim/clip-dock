@@ -6,7 +6,7 @@ if (document.documentElement.lang === 'ko') {
 }
 
 const elements = Object.fromEntries(['site', 'count', 'media-list', 'empty', 'notice', 'protected', 'search',
-  'rescan', 'downloads', 'media-row', 'preview', 'preview-image', 'preview-title']
+  'rescan', 'downloads', 'diagnostics', 'media-row', 'preview', 'preview-image', 'preview-title']
   .map(id => [id, document.getElementById(id)]));
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
 const list = elements['media-list'];
@@ -19,6 +19,8 @@ let pendingDownload;
 let loadingThumbnails = false;
 const thumbnailCache = new Map();
 const rows = new Map();
+const expandedGroups = new Set();
+let detectionCode;
 
 function displayThumbnail(row, src) {
   const { thumbnail, image, label } = row;
@@ -92,6 +94,13 @@ function createRow(id, key) {
   const thumbnail = element.querySelector('.thumbnail');
   const image = thumbnail.querySelector('img');
   const row = { id, key, element, thumbnail, image, save: element.querySelector('.save') };
+  row.related = element.querySelector('.related');
+  row.related.addEventListener('click', () => {
+    if (expandedGroups.has(row.group)) expandedGroups.delete(row.group);
+    else expandedGroups.add(row.group);
+    filterRows();
+    void loadThumbnails();
+  });
   image.addEventListener('error', () => {
     if (rows.get(id) !== row || !image.hasAttribute('src')) return;
     thumbnailCache.set(key, { src: '', nextRequest: Date.now() + 30_000 });
@@ -113,6 +122,7 @@ function updateRow(row, item) {
   const size = item.size && (item.size < 1048576 ? sizeFormat.format(item.size / 1024) + ' KB' :
     sizeFormat.format(item.size / 1048576) + ' MB');
   row.label = item.label || t('video');
+  row.group = item.group || item.id;
   row.searchText = [row.label, item.hostname, format].join(' ').normalize('NFKC').toLowerCase();
   row.element.querySelector('.format').textContent = format;
   const title = row.element.querySelector('.media-title');
@@ -132,22 +142,46 @@ function filterRows() {
   if (!data) return;
   const terms = elements.search.value.trim().normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean);
   elements.search.hidden = rows.size < 4 && !elements.search.value && document.activeElement !== elements.search;
+  const groups = new Map();
+  for (const { id } of data.items) {
+    const row = rows.get(id);
+    if (!groups.has(row.group)) groups.set(row.group, []);
+    groups.get(row.group).push(row);
+  }
   let visible = 0;
-  for (const row of rows.values()) {
-    row.element.hidden = !terms.every(term => row.searchText.includes(term));
-    if (!row.element.hidden) visible++;
+  for (const [group, entries] of groups) {
+    const matches = entries.filter(row => terms.every(term => row.searchText.includes(term)));
+    const expanded = expandedGroups.has(group);
+    if (matches.length) visible++;
+    for (const [index, row] of entries.entries()) {
+      row.element.hidden = !matches.length || (index > 0 && (terms.length ? !matches.includes(row) : !expanded));
+      row.element.toggleAttribute('data-alternative', index > 0);
+      row.related.hidden = index > 0 || entries.length < 2 || Boolean(terms.length);
+      if (!row.related.hidden) {
+        row.related.setAttribute('aria-expanded', String(expanded));
+        row.related.textContent = t(expanded ? 'hide_related_sources' : 'show_related_sources', entries.length - 1);
+      }
+    }
   }
   const count = t('video_count', visible);
   if (elements.count.textContent !== count) elements.count.textContent = count;
   elements.protected.hidden = !data.protected || !rows.size;
   elements.empty.hidden = visible > 0;
+  detectionCode = undefined;
+  elements.diagnostics.hidden = true;
   if (visible) return;
-  let message = 'play_to_detect';
-  if (rows.size) message = 'no_matching_videos';
-  else if (data.youtube) message = 'youtube_unavailable';
-  else if (!data.supported) message = 'open_from_video_tab';
-  else if (data.protected) message = 'protected_player';
-  else if (data.sawFragments) message = 'segments_detected';
+  const [message, code] = rows.size ? ['no_matching_videos'] :
+    data.youtube ? ['youtube_unavailable'] :
+    !data.supported ? ['open_from_video_tab'] :
+    data.protected ? ['protected_player', 'PROTECTED'] :
+    [401, 403].includes(data.sourceIssue) ? ['stream_request_denied', 'HTTP-' + data.sourceIssue] :
+    [404, 410].includes(data.sourceIssue) ? ['stream_request_missing', 'HTTP-' + data.sourceIssue] :
+    data.sawFragments ? ['segments_detected', 'FRAGMENTS'] :
+    data.hasPlayer ? ['player_without_source', 'PLAYER'] : ['play_to_detect', 'WAIT'];
+  if (code) {
+    detectionCode = 'CD-DETECT-' + code;
+    elements.diagnostics.hidden = false;
+  }
   const description = t(message);
   if (elements.empty.textContent !== description) elements.empty.textContent = description;
 }
@@ -164,6 +198,8 @@ function render(next) {
   const focusedRow = list.contains(active);
   const scroll = list.scrollTop;
   const keys = new Map(next.items.map(item => [item.id, (item.documentId || '') + '\n' + item.id]));
+  const groups = new Set(next.items.map(item => item.group || item.id));
+  for (const group of expandedGroups) if (!groups.has(group)) expandedGroups.delete(group);
   for (const [id, row] of rows) {
     if (keys.get(id) === row.key) continue;
     row.element.remove();
@@ -225,6 +261,15 @@ async function scan() {
 }
 
 elements.rescan.addEventListener('click', () => { if (tab) void scan(); });
+elements.diagnostics.addEventListener('click', async () => {
+  if (!detectionCode) return;
+  try {
+    await navigator.clipboard.writeText(detectionCode);
+    showNotice(t('detection_diagnostics_copied'), 'success');
+  } catch {
+    showNotice(detectionCode);
+  }
+});
 elements.search.addEventListener('input', () => {
   filterRows();
   void loadThumbnails();

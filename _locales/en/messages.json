@@ -149,5 +149,12 @@
   "segments_paused_error": {"message":"Download paused. $reason$","placeholders":{"reason":{"content":"$1"}}},
   "segment_connection_lost": {"message":"A segment download lost its connection."},
   "temporary_storage_available": {"message":"Chrome temporary storage available: about $size$ GB","placeholders":{"size":{"content":"$1"}}},
+  "show_related_sources": {"message":"Other sources ($count$)","placeholders":{"count":{"content":"$1"}}},
+  "hide_related_sources": {"message":"Hide other sources"},
+  "copy_detection_diagnostics": {"message":"Copy detection code"},
+  "detection_diagnostics_copied": {"message":"Detection code copied."},
+  "stream_request_denied": {"message":"The server declined the stream request. Check access in the video tab and scan again."},
+  "stream_request_missing": {"message":"The stream address is unavailable. Reload the video tab and start playback."},
+  "player_without_source": {"message":"The player was found. Start playback and scan again to find its source."},
   "locale": {"message": "en"}
 }

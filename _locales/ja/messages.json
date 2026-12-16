@@ -149,5 +149,12 @@
   "segments_paused_error": {"message":"ダウンロードを一時停止しました。$reason$","placeholders":{"reason":{"content":"$1"}}},
   "segment_connection_lost": {"message":"動画の一部を取得中に接続が切れました。"},
   "temporary_storage_available": {"message":"Chrome の一時保存領域の空き：約 $size$ GB","placeholders":{"size":{"content":"$1"}}},
+  "show_related_sources": {"message":"別のソース（$count$件）","placeholders":{"count":{"content":"$1"}}},
+  "hide_related_sources": {"message":"別のソースを隠す"},
+  "copy_detection_diagnostics": {"message":"検出コードをコピー"},
+  "detection_diagnostics_copied": {"message":"検出コードをコピーしました。"},
+  "stream_request_denied": {"message":"サーバーがストリームの要求を拒否しました。動画タブでアクセスを確認して再検索してください。"},
+  "stream_request_missing": {"message":"ストリームのアドレスを利用できません。動画タブを再読み込みして再生してください。"},
+  "player_without_source": {"message":"プレーヤーを検出しました。再生してからソースを再検索してください。"},
   "locale": {"message": "ja"}
 }

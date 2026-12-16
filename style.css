@@ -148,6 +148,12 @@ button:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: .55; }
 .media-meta, .media-source { color: var(--muted); font-size: 11px; min-width: 0; overflow-wrap: anywhere; }
 .media-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-actions .save { min-height: 32px; max-width: 16ch; padding-inline: 9px; line-height: 1.2; }
+.media-buttons, .file-options-actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.save-options { min-height: 32px; padding-inline: 8px; font-size: 12px; }
+.file-options-form { display: grid; gap: 10px; width: min(100%, 320px); padding: 14px; }
+.file-options-form h2 { font-size: 17px; }
+.output-settings { margin-top: 14px; }
+.output-settings input { display: block; width: 100%; margin-top: 5px; }
 #preview { width: calc(100% - 28px); max-width: 408px; color: var(--ink); background: var(--panel); padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
 #preview::backdrop { background: #090d0eaa; }
 .preview-image { display: grid; place-items: center; aspect-ratio: 16 / 9; background: #101719; border-radius: 7px; overflow: hidden; }

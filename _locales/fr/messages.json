@@ -156,5 +156,10 @@
   "stream_request_denied": {"message":"Le serveur a refusé l’accès au flux. Vérifiez l’accès dans l’onglet vidéo, puis relancez la recherche."},
   "stream_request_missing": {"message":"L’adresse du flux est indisponible. Rechargez l’onglet vidéo et lancez la lecture."},
   "player_without_source": {"message":"Le lecteur a été détecté. Lancez la lecture et relancez la recherche de la source."},
+  "save_options": {"message":"Options d’enregistrement"},
+  "output_filename": {"message":"Nom du fichier"},
+  "estimated_duration": {"message":"Durée : $duration$","placeholders":{"duration":{"content":"$1"}}},
+  "estimated_output_size": {"message":"Environ $size$","placeholders":{"size":{"content":"$1"}}},
+  "download_options_opened": {"message":"Les options d’enregistrement sont ouvertes."},
   "locale": {"message": "fr"}
 }

@@ -172,7 +172,7 @@ export async function openDash(url, request) {
   }
   video.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
   audio.sort((a, b) => b.bandwidth - a.bandwidth);
-  return { video, audio };
+  return { video, audio, duration: periodDuration };
 }
 
 async function appendSegment(segment, writable, request) {

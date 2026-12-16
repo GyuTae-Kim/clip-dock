@@ -250,7 +250,7 @@ async function streamAlternatives(tabId, blob, items) {
 async function openJob(tabId, title, data) {
   const id = crypto.randomUUID();
   const key = scope + 'job-' + id;
-  await chrome.storage.session.set({ [key]: { title: title.slice(0, 200), ...data, automatic: true } });
+  await chrome.storage.session.set({ [key]: { title: title.slice(0, 200), ...data, automatic: !data.configure } });
   let jobTab;
   try {
     const source = await chrome.tabs.get(tabId);
@@ -386,16 +386,18 @@ async function dispatch(message, sender) {
       protected: frames.some(frame => frame.protected),
       hasPlayer: frames.some(frame => frame.hasPlayer),
       sourceIssue: state.sourceIssue,
-      items: groupMedia(items, state.frames).map(({ url, label, hostname, kind, ext, width, height, size, documentId, group }) =>
-        ({ id: url, label, hostname, kind, ext, width, height, size, documentId, group })),
+      items: groupMedia(items, state.frames).map(({ url, label, hostname, kind, ext, width, height, size, documentId, group, filename }) =>
+        ({ id: url, label, hostname, kind, ext, width, height, size, documentId, group, filename })),
     };
   }
   const item = items.find(candidate => candidate.url === message.id);
   if (message.type !== 'download' || !item) throw new Error(t('video_missing'));
   if (item.kind === 'file') {
+    const filename = item.ext && typeof message.filename === 'string' && message.filename.trim()
+      ? fileName(message.filename, item.ext) : item.filename;
     await chrome.downloads.download({
       url: item.url,
-      ...(item.ext ? { filename: item.filename } : {}),
+      ...(item.ext ? { filename } : {}),
       conflictAction: 'uniquify',
     });
     return { notice: t('added_download') };
@@ -425,6 +427,10 @@ async function dispatch(message, sender) {
     }
     await openJob(tabId, title, { url: tab.url, kind: 'blob', alternatives, tracks, playback });
     return { notice: t('collecting_segments') };
+  }
+  if (message.configure === true) {
+    await openJob(tabId, title, { url: item.url, kind: item.kind, configure: true });
+    return { notice: t('download_options_opened') };
   }
   await openJob(tabId, title, { url: item.url, kind: item.kind });
   return { notice: t('collecting_segments') };

@@ -156,5 +156,10 @@
   "stream_request_denied": {"message":"服务器拒绝了流请求。请在视频标签页检查访问权限并重新扫描。"},
   "stream_request_missing": {"message":"流地址不可用。请重新加载视频标签页并开始播放。"},
   "player_without_source": {"message":"已找到播放器。请开始播放，再次扫描以查找来源。"},
+  "save_options": {"message":"保存选项"},
+  "output_filename": {"message":"文件名"},
+  "estimated_duration": {"message":"时长：$duration$","placeholders":{"duration":{"content":"$1"}}},
+  "estimated_output_size": {"message":"约 $size$","placeholders":{"size":{"content":"$1"}}},
+  "download_options_opened": {"message":"已打开保存选项。"},
   "locale": {"message": "zh-CN"}
 }

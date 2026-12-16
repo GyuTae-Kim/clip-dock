@@ -141,5 +141,7 @@
   "save_mp4": {"message": "MP4 speichern"},
   "extension_name": {"message": "Video-Downloader – Clip Dock"},
   "extension_description": {"message": "Videos und HLS-/DASH-Streams im aktuellen Tab finden und speichern."},
+  "mp4_ready_retry": {"message": "MP4 ist fertig. Wähle einen Speicherort, um es erneut zu speichern."},
+  "save_prepared_mp4": {"message": "MP4-Speicherort wählen"},
   "locale": {"message": "de"}
 }

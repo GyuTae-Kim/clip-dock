@@ -141,5 +141,7 @@
   "save_mp4": {"message": "Guardar MP4"},
   "extension_name": {"message": "Descargador de videos – Clip Dock"},
   "extension_description": {"message": "Detecta y guarda videos y transmisiones HLS/DASH de la pestaña actual."},
+  "mp4_ready_retry": {"message": "El MP4 está listo. Elige dónde guardarlo."},
+  "save_prepared_mp4": {"message": "Elegir dónde guardar el MP4"},
   "locale": {"message": "es-419"}
 }

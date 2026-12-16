@@ -141,5 +141,7 @@
   "save_mp4": {"message": "Save MP4"},
   "extension_name": {"message": "Video Downloader – Clip Dock"},
   "extension_description": {"message": "Find and save videos and HLS/DASH streams from the current tab."},
+  "mp4_ready_retry": {"message": "The MP4 is ready. Choose where to save it."},
+  "save_prepared_mp4": {"message": "Choose where to save MP4"},
   "locale": {"message": "en"}
 }

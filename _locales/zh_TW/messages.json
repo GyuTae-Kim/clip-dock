@@ -141,5 +141,7 @@
   "save_mp4": {"message": "儲存 MP4"},
   "extension_name": {"message": "影片下載器 – Clip Dock"},
   "extension_description": {"message": "尋找並儲存目前分頁中的影片和 HLS、DASH 串流。"},
+  "mp4_ready_retry": {"message": "MP4 已準備就緒。請選擇儲存位置。"},
+  "save_prepared_mp4": {"message": "選擇 MP4 儲存位置"},
   "locale": {"message": "zh-TW"}
 }

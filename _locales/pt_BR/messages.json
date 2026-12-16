@@ -141,5 +141,7 @@
   "save_mp4": {"message": "Salvar MP4"},
   "extension_name": {"message": "Baixador de vídeos – Clip Dock"},
   "extension_description": {"message": "Encontre e salve vídeos e transmissões HLS/DASH da aba atual."},
+  "mp4_ready_retry": {"message": "O MP4 está pronto. Escolha onde salvá-lo."},
+  "save_prepared_mp4": {"message": "Escolher onde salvar o MP4"},
   "locale": {"message": "pt-BR"}
 }

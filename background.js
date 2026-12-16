@@ -8,14 +8,17 @@ const prefix = scope + 'media-tab-';
 const extensionOrigin = chrome.runtime.getURL('');
 const requestFilter = { urls: ['http://*/*', 'https://*/*'] };
 
-function inTab(tabId, task) {
-  const key = prefix + tabId;
+function inQueue(key, task) {
   const current = (queues.get(key) || Promise.resolve()).catch(() => {}).then(() => task(key));
   queues.set(key, current);
   current.finally(() => {
     if (queues.get(key) === current) queues.delete(key);
   }).catch(() => {});
   return current;
+}
+
+function inTab(tabId, task) {
+  return inQueue(prefix + tabId, task);
 }
 
 async function readState(key) {
@@ -209,7 +212,7 @@ async function streamAlternatives(tabId, blob, items) {
 async function openJob(tabId, title, data) {
   const id = crypto.randomUUID();
   const key = scope + 'job-' + id;
-  await chrome.storage.session.set({ [key]: { title: title.slice(0, 200), ...data } });
+  await chrome.storage.session.set({ [key]: { title: title.slice(0, 200), ...data, automatic: true } });
   let jobTab;
   try {
     const source = await chrome.tabs.get(tabId);
@@ -293,9 +296,14 @@ async function dispatch(message, sender) {
       throw new Error(t('reopen_from_video_tab'));
     }
     const key = scope + 'job-' + id;
-    const job = (await chrome.storage.session.get(key))[key];
-    if (!job) throw new Error(t('reopen_from_video_tab'));
-    if (message.type !== 'get-job') {
+    return inQueue(key, async () => {
+      const job = (await chrome.storage.session.get(key))[key];
+      if (!job) throw new Error(t('reopen_from_video_tab'));
+      if (message.type === 'get-job') {
+        const autoStart = Boolean(job.automatic && !job.started);
+        if (autoStart) await chrome.storage.session.set({ [key]: { ...job, started: true } });
+        return { ...job, autoStart };
+      }
       const owner = scope + 'job-tab-' + sender.tab?.id;
       if ((await chrome.storage.session.get(owner))[owner] !== id || !job.playback) {
         throw new Error(t('download_tab_missing'));
@@ -304,10 +312,7 @@ async function dispatch(message, sender) {
       if (message.type === 'focus-copy') return focusPlaybackCopy(id, sender.tab.id, message.activate === true);
       await closePlaybackCopy(id);
       return {};
-    }
-    const autoStart = job.automatic && !job.started;
-    if (autoStart) await chrome.storage.session.set({ [key]: { ...job, started: true } });
-    return { ...job, autoStart };
+    });
   }
   const tabId = message.tabId;
   if (!Number.isInteger(tabId)) throw new Error(t('video_tab_missing'));
@@ -368,11 +373,11 @@ async function dispatch(message, sender) {
       const frame = item.frameId === 0 ? 'T' : 'I';
       throw new Error(t('diagnostic_message', message, 'CD-' + version + '-' + code + '-' + frame + Number(current.sawFragments)));
     }
-    await openJob(tabId, title, { url: tab.url, kind: 'blob', automatic: true, alternatives, tracks, playback });
+    await openJob(tabId, title, { url: tab.url, kind: 'blob', alternatives, tracks, playback });
     return { notice: t('collecting_segments') };
   }
   await openJob(tabId, title, { url: item.url, kind: item.kind });
-  return {};
+  return { notice: t('collecting_segments') };
 }
 
 chrome.tabs.onRemoved.addListener(async tabId => {

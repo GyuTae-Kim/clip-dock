@@ -9,8 +9,10 @@ import { makeFetch } from './stream-network.js';
 
 localizePage();
 
-const ui = Object.fromEntries(['kind', 'title', 'site', 'options', 'quality', 'audio', 'audio-label', 'status', 'progress',
-  'detail', 'retry', 'cancel', 'save'].map(id => [id, document.getElementById(id)]));
+const ui = Object.fromEntries(['kind', 'title', 'site', 'options', 'quality', 'audio', 'audio-field', 'status', 'progress',
+  'progress-box', 'progress-value', 'detail', 'retry', 'cancel', 'downloads', 'save']
+  .map(id => [id, document.getElementById(id)]));
+const progressFormat = new Intl.NumberFormat(document.documentElement.lang, { style: 'percent' });
 const id = location.hash.slice(1);
 let job;
 let controller;
@@ -20,12 +22,15 @@ let inputKind;
 let saving = false;
 let segmentRequests = new Set();
 
-function state(status, detail = '', progress = null, error = false) {
-  ui.status.textContent = status;
-  ui.status.classList.toggle('error', error);
+function state(status, detail = '', progress = null, tone = '') {
+  if (ui.status.textContent !== status) ui.status.textContent = status;
+  ui['progress-box'].dataset.tone = tone;
   ui.detail.textContent = detail;
   ui.detail.hidden = !detail;
-  ui.progress.hidden = error || progress === false;
+  ui.progress.hidden = tone === 'error' || progress === false;
+  const hasPercentage = !ui.progress.hidden && Number.isFinite(progress);
+  ui['progress-value'].hidden = !hasPercentage;
+  if (hasPercentage) ui['progress-value'].textContent = progressFormat.format(progress);
   if (progress === null) ui.progress.removeAttribute('value');
   else ui.progress.value = Number(progress);
 }
@@ -53,8 +58,7 @@ function updateAudio() {
     language && language !== 'und' ? language : t('default_audio', index + 1),
     bandwidth ? Math.round(bandwidth / 1000) + ' kbps' : '',
   ].filter(Boolean).join(' · '));
-  ui['audio-label'].hidden = choices.length === 0;
-  ui.audio.hidden = choices.length === 0;
+  ui['audio-field'].hidden = choices.length === 0;
 }
 
 function requestFor(signal) {
@@ -111,6 +115,7 @@ async function prepare() {
   profile = undefined;
   controller = new AbortController();
   ui.save.disabled = true;
+  ui.save.hidden = true;
   ui.retry.hidden = true;
   ui.options.hidden = true;
   state(t('loading_playlist'), t('checking_segments'));
@@ -139,10 +144,10 @@ async function prepare() {
     ui.options.hidden = job.automatic;
     ui.save.hidden = job.automatic;
     ui.save.disabled = false;
-    state(t('ready_to_save'), t('save_quality_detail'), false);
+    state(t('ready_to_save'), t('save_quality_detail'), false, 'ready');
     return true;
   } catch (error) {
-    state(t('playlist_open_failed'), error.message, false, true);
+    state(t('playlist_open_failed'), error.message, false, 'error');
     ui.retry.hidden = false;
     return false;
   }
@@ -224,7 +229,7 @@ async function save() {
     } catch (error) {
       saving = false;
       ui.save.disabled = false;
-      if (error.name !== 'AbortError') state(t('save_location_failed'), error.message, false, true);
+      if (error.name !== 'AbortError') state(t('save_location_failed'), error.message, false, 'error');
       return;
     }
   }
@@ -282,10 +287,11 @@ async function save() {
     } else {
       await write(file);
     }
-    state(t('save_complete'), file?.name || filename, 1);
+    state(t('save_complete'), file?.name || filename, 1, 'success');
+    ui.downloads.hidden = !job.automatic;
   } catch (error) {
     state(canceled ? t('save_canceled') : t('save_failed'),
-      canceled ? '' : error.message, false, !canceled);
+      canceled ? '' : error.message, false, canceled ? '' : 'error');
     controller.abort();
     hls?.dispose();
     hls = undefined;
@@ -304,6 +310,7 @@ async function save() {
 
 ui.quality.addEventListener('change', updateAudio);
 ui.save.addEventListener('click', save);
+ui.downloads.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
 ui.retry.addEventListener('click', async () => {
   if (await prepare() && job.automatic) await save();
 });
@@ -315,7 +322,6 @@ try {
   ui.site.textContent = new URL(job.url).hostname;
   ui.kind.textContent = job.kind.toUpperCase();
   ui.kind.hidden = false;
-  ui.save.hidden = job.automatic;
   if (job.automatic && !job.autoStart) {
     state(t('download_can_restart'), '', false);
     ui.retry.textContent = t('redownload');
@@ -324,5 +330,5 @@ try {
     await save();
   }
 } catch (error) {
-  state(t('job_open_failed'), error.message, false, true);
+  state(t('job_open_failed'), error.message, false, 'error');
 }

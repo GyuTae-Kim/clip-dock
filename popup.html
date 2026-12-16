@@ -13,20 +13,26 @@
       <h1 data-i18n="brand"></h1>
       <p id="site" data-i18n="checking_tab"></p>
     </div>
-    <button id="rescan" class="icon-button" type="button" data-i18n-title="rescan" data-i18n-label="rescan">↻</button>
+    <button id="rescan" class="rescan" type="button">
+      <span aria-hidden="true">↻</span><span data-i18n="rescan"></span>
+    </button>
   </header>
   <main class="popup-main">
     <div class="section-bar">
-      <h2 data-i18n="videos_on_tab"></h2>
+      <h2 id="videos-heading" data-i18n="videos_on_tab"></h2>
       <span id="count" class="count" aria-live="polite"></span>
     </div>
-    <ul id="media-list" class="media-list"></ul>
-    <p id="empty" class="empty" role="status" data-i18n="finding_videos"></p>
+    <input id="search" class="search" type="search" autocomplete="off" aria-controls="media-list"
+           data-i18n-label="search_videos" data-i18n-placeholder="search_videos" hidden>
     <p id="notice" class="notice" role="status" hidden></p>
+    <ul id="media-list" class="media-list" aria-labelledby="videos-heading"></ul>
+    <p id="empty" class="empty" role="status" data-i18n="finding_videos"></p>
+    <p id="protected" class="hint" role="status" data-i18n="protected_player" hidden></p>
   </main>
   <footer class="footer">
-    <span>↓</span>
-    <button id="downloads" class="link-button" type="button" data-i18n="chrome_downloads"></button>
+    <button id="downloads" class="link-button" type="button">
+      <span aria-hidden="true">↓</span><span data-i18n="chrome_downloads"></span>
+    </button>
   </footer>
   <template id="media-row">
     <li class="media-row">
@@ -40,8 +46,11 @@
           <span class="format"></span>
           <p class="media-meta"></p>
         </div>
+        <div class="media-actions">
+          <span class="media-source"></span>
+          <button class="save" type="button"></button>
+        </div>
       </div>
-      <button class="save" type="button"></button>
     </li>
   </template>
   <dialog id="preview" aria-labelledby="preview-title">

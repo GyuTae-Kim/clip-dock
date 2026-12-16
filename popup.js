@@ -1,13 +1,17 @@
 import { localizePage, t } from './i18n.js';
 localizePage();
 
-const elements = Object.fromEntries(['site', 'count', 'media-list', 'empty', 'notice', 'rescan', 'downloads', 'media-row',
-  'preview', 'preview-image', 'preview-title']
+const elements = Object.fromEntries(['site', 'count', 'media-list', 'empty', 'notice', 'protected', 'search',
+  'rescan', 'downloads', 'media-row', 'preview', 'preview-image', 'preview-title']
   .map(id => [id, document.getElementById(id)]));
-const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+const list = elements['media-list'];
+const sizeFormat = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 });
 let lastRender = '';
-let inFlight = false;
-let busy = false;
+let data;
+let refreshTask;
+let scanning = false;
+let pendingDownload;
 let loadingThumbnails = false;
 const thumbnailCache = new Map();
 const rows = new Map();
@@ -27,7 +31,7 @@ async function loadThumbnails() {
   const now = Date.now();
   const visible = [...rows.values()].filter(row => {
     const { top, bottom } = row.thumbnail.getBoundingClientRect();
-    return bottom >= viewport.top - 40 && top <= viewport.bottom + 40 &&
+    return !row.element.hidden && bottom >= viewport.top - 40 && top <= viewport.bottom + 40 &&
       (thumbnailCache.get(row.key)?.nextRequest || 0) <= now;
   }).slice(0, 12);
   if (!visible.length) return;
@@ -51,111 +55,181 @@ async function loadThumbnails() {
   }
 }
 
-function showNotice(text, error = false) {
+function showNotice(text, tone = '') {
   elements.notice.textContent = text;
   elements.notice.hidden = !text;
-  elements.notice.classList.toggle('error', error);
+  elements.notice.dataset.tone = tone;
 }
 
-function render(data) {
-  const signature = JSON.stringify(data);
+function updateSaveButton(row) {
+  row.save.setAttribute('aria-disabled', String(Boolean(pendingDownload)));
+  row.save.toggleAttribute('data-pending', pendingDownload === row);
+}
+
+async function startDownload(row) {
+  if (pendingDownload) return;
+  pendingDownload = row;
+  rows.forEach(updateSaveButton);
+  showNotice(t('starting_download'), 'busy');
+  try {
+    const result = await chrome.runtime.sendMessage({ type: 'download', tabId: tab.id, id: row.id });
+    if (!result?.ok) throw new Error(result?.error || t('open_download_failed'));
+    showNotice(result.notice || t('download_tab_opened'), 'success');
+  } catch (error) {
+    showNotice(error.message, 'error');
+  } finally {
+    pendingDownload = null;
+    rows.forEach(updateSaveButton);
+  }
+}
+
+function createRow(id, key) {
+  const element = elements['media-row'].content.firstElementChild.cloneNode(true);
+  const thumbnail = element.querySelector('.thumbnail');
+  const image = thumbnail.querySelector('img');
+  const row = { id, key, element, thumbnail, image, save: element.querySelector('.save') };
+  image.addEventListener('error', () => {
+    if (rows.get(id) !== row || !image.hasAttribute('src')) return;
+    thumbnailCache.set(key, { src: '', nextRequest: Date.now() + 30_000 });
+    displayThumbnail(row, '');
+  });
+  thumbnail.addEventListener('click', () => {
+    if (!image.getAttribute('src')) return;
+    elements['preview-title'].textContent = row.label;
+    elements['preview-image'].src = image.src;
+    elements.preview.showModal();
+  });
+  row.save.addEventListener('click', () => { void startDownload(row); });
+  return row;
+}
+
+function updateRow(row, item) {
+  const format = { hls: 'HLS', dash: 'DASH', blob: 'BLOB' }[item.kind] || item.ext?.toUpperCase() || t('file');
+  const stream = item.kind === 'hls' || item.kind === 'dash';
+  const size = item.size && (item.size < 1048576 ? sizeFormat.format(item.size / 1024) + ' KB' :
+    sizeFormat.format(item.size / 1048576) + ' MB');
+  row.label = item.label || t('video');
+  row.searchText = [row.label, item.hostname, format].join(' ').normalize('NFKC').toLowerCase();
+  row.element.querySelector('.format').textContent = format;
+  const title = row.element.querySelector('.media-title');
+  title.textContent = title.title = row.label;
+  const meta = row.element.querySelector('.media-meta');
+  meta.textContent = [item.height && (item.width ? item.width + '×' + item.height : item.height + 'p'), size]
+    .filter(Boolean).join(' · ');
+  const source = row.element.querySelector('.media-source');
+  source.textContent = source.title = item.hostname || '';
+  row.save.textContent = stream ? t('combine_and_save') : t('save');
+  row.save.setAttribute('aria-label', t('save_video_label', row.save.textContent, row.label));
+  displayThumbnail(row, thumbnailCache.get(row.key)?.src ?? row.image.getAttribute('src'));
+  updateSaveButton(row);
+}
+
+function filterRows() {
+  if (!data) return;
+  const terms = elements.search.value.trim().normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean);
+  elements.search.hidden = rows.size < 4 && !elements.search.value && document.activeElement !== elements.search;
+  let visible = 0;
+  for (const row of rows.values()) {
+    row.element.hidden = !terms.every(term => row.searchText.includes(term));
+    if (!row.element.hidden) visible++;
+  }
+  const count = t('video_count', visible);
+  if (elements.count.textContent !== count) elements.count.textContent = count;
+  elements.protected.hidden = !data.protected || !rows.size;
+  elements.empty.hidden = visible > 0;
+  if (visible) return;
+  let message = 'play_to_detect';
+  if (rows.size) message = 'no_matching_videos';
+  else if (!data.supported) message = 'open_from_video_tab';
+  else if (data.protected) message = 'protected_player';
+  else if (data.sawFragments) message = 'segments_detected';
+  const description = t(message);
+  if (elements.empty.textContent !== description) elements.empty.textContent = description;
+}
+
+function render(next) {
+  const signature = JSON.stringify(next);
   if (lastRender === signature) return;
   lastRender = signature;
-  elements.site.textContent = data.site || t('current_tab');
-  elements.count.textContent = t('video_count', data.items.length);
-  rows.clear();
-  const children = data.items.map(item => {
-    const row = elements['media-row'].content.firstElementChild.cloneNode(true);
-    const stream = item.kind === 'hls' || item.kind === 'dash';
-    row.querySelector('.format').textContent = { hls: 'HLS', dash: 'DASH', blob: 'BLOB', file: item.ext.toUpperCase() || t('file') }[item.kind];
-    row.querySelector('.media-title').textContent = item.label;
-    row.querySelector('.media-title').title = item.label;
-    row.querySelector('.media-meta').textContent = [
-      stream ? t('combine_segments') : '',
-      item.height ? item.width + '×' + item.height : '',
-      item.size ? (item.size / 1048576).toFixed(1) + ' MB' : '',
-      item.hostname,
-    ].filter(Boolean).join(' · ');
-    const thumbnail = row.querySelector('.thumbnail');
-    const image = thumbnail.querySelector('img');
-    const key = (item.documentId || '') + '\n' + item.id;
-    const previewRow = { id: item.id, key, thumbnail, image, label: item.label };
-    rows.set(item.id, previewRow);
-    displayThumbnail(previewRow, thumbnailCache.get(key)?.src);
-    image.addEventListener('error', () => {
-      if (rows.get(item.id) !== previewRow || !image.hasAttribute('src')) return;
-      thumbnailCache.set(key, { src: '', nextRequest: Date.now() + 30_000 });
-      displayThumbnail(previewRow, '');
-    });
-    thumbnail.addEventListener('click', () => {
-      if (!image.getAttribute('src')) return;
-      elements['preview-title'].textContent = item.label;
-      elements['preview-image'].src = image.src;
-      elements.preview.showModal();
-    });
-    const button = row.querySelector('.save');
-    button.textContent = stream ? t('combine_and_save') : t('save');
-    button.setAttribute('aria-label', t('save_video_label', button.textContent, item.label));
-    button.addEventListener('click', async () => {
-      if (busy) return;
-      busy = true;
-      button.disabled = true;
-      showNotice('');
-      try {
-        const result = await chrome.runtime.sendMessage({ type: 'download', tabId: tab.id, id: item.id });
-        if (!result?.ok) throw new Error(result?.error || t('open_download_failed'));
-        showNotice(result.notice || '');
-      } catch (error) {
-        showNotice(error.message, true);
-      } finally {
-        busy = false;
-        button.disabled = false;
-      }
-    });
-    return row;
-  });
+  data = next;
+  elements.site.textContent = next.site || t('current_tab');
+  elements.site.title = elements.site.textContent;
+  const active = document.activeElement;
+  const focusedRow = list.contains(active);
+  const scroll = list.scrollTop;
+  const keys = new Map(next.items.map(item => [item.id, (item.documentId || '') + '\n' + item.id]));
+  for (const [id, row] of rows) {
+    if (keys.get(id) === row.key) continue;
+    row.element.remove();
+    rows.delete(id);
+  }
+  for (const [index, item] of next.items.entries()) {
+    const row = rows.get(item.id) || createRow(item.id, keys.get(item.id));
+    rows.set(item.id, row);
+    const itemSignature = JSON.stringify(item);
+    if (row.itemSignature !== itemSignature) {
+      row.itemSignature = itemSignature;
+      updateRow(row, item);
+    }
+    const atIndex = list.children[index] || null;
+    if (atIndex !== row.element) list.insertBefore(row.element, atIndex);
+  }
   const validKeys = new Set([...rows.values()].map(row => row.key));
   for (const key of thumbnailCache.keys()) {
     if (!validKeys.has(key)) thumbnailCache.delete(key);
   }
-  const list = elements['media-list'];
-  const scroll = list.scrollTop;
-  list.replaceChildren(...children);
+  filterRows();
   list.scrollTop = scroll;
-  elements.empty.hidden = data.items.length > 0 && !data.protected;
-  if (!data.supported) {
-    elements.empty.textContent = t('open_from_video_tab');
-  } else if (data.protected) {
-    elements.empty.textContent = t('protected_player');
-  } else if (data.sawFragments) {
-    elements.empty.textContent = t('segments_detected');
-  } else {
-    elements.empty.textContent = t('play_to_detect');
+  if (focusedRow && document.activeElement !== active) {
+    const target = active.isConnected && !active.closest('[hidden]') ? active :
+      elements.search.hidden ? elements.rescan : elements.search;
+    target.focus({ preventScroll: true });
   }
 }
 
-async function refresh(type) {
-  if (!tab || inFlight) return;
-  inFlight = true;
-  try {
-    const data = await chrome.runtime.sendMessage({ type, tabId: tab.id });
-    if (!data?.ok) throw new Error(data?.error || t('tab_check_failed'));
-    render(data);
+function refresh(type) {
+  if (refreshTask) return refreshTask;
+  refreshTask = chrome.runtime.sendMessage({ type, tabId: tab.id }).then(result => {
+    if (!result?.ok) throw new Error(result?.error || t('tab_check_failed'));
+    if (elements.notice.dataset.tone === 'scan-error') showNotice('');
+    render(result);
     void loadThumbnails();
-  } catch (error) {
-    showNotice(error.message, true);
+  }).catch(error => {
+    if (pendingDownload || (type === 'list' && data)) return;
+    if (!data) elements.empty.hidden = true;
+    showNotice(error.message, 'scan-error');
+  }).finally(() => { refreshTask = null; });
+  return refreshTask;
+}
+
+async function scan() {
+  if (scanning) return;
+  scanning = true;
+  elements.rescan.setAttribute('aria-disabled', 'true');
+  elements.rescan.setAttribute('title', t('finding_videos'));
+  try {
+    await refreshTask;
+    thumbnailCache.clear();
+    await refresh('rescan');
   } finally {
-    inFlight = false;
+    scanning = false;
+    elements.rescan.removeAttribute('aria-disabled');
+    elements.rescan.removeAttribute('title');
   }
 }
 
-elements.rescan.addEventListener('click', () => {
-  showNotice('');
-  thumbnailCache.clear();
-  void refresh('rescan');
+elements.rescan.addEventListener('click', () => { if (tab) void scan(); });
+elements.search.addEventListener('input', () => {
+  filterRows();
+  void loadThumbnails();
 });
 elements.downloads.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
-elements['media-list'].addEventListener('scroll', () => { void loadThumbnails(); }, { passive: true });
+list.addEventListener('scroll', () => { void loadThumbnails(); }, { passive: true });
 elements.preview.addEventListener('close', () => elements['preview-image'].removeAttribute('src'));
-await refresh('rescan');
-setInterval(() => { if (!busy) void refresh('list'); }, 1200);
+if (tab) {
+  await scan();
+  setInterval(() => { if (!pendingDownload && !scanning) void refresh('list'); }, 1200);
+} else {
+  elements.rescan.disabled = true;
+  render({ items: [], supported: false });
+}

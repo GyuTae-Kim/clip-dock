@@ -321,7 +321,7 @@ async function save() {
   addEventListener('beforeunload', warnOnClose);
   try {
     const writeBuffer = target => saveBuffered(id, job.playback, target, controller.signal,
-      ({ duration, covered }) => state(t('receiving_player_segments'),
+      ({ duration, covered, seeking }) => state(t(seeking ? 'seeking_player_segments' : 'receiving_player_segments'),
         duration ? t('time_progress', Math.floor(covered), Math.ceil(duration)) : t('keep_source_tab_open'),
         duration ? Math.min(0.9, covered / duration * 0.9) : null),
       () => state(t('combining_av_segments'), '', 0.93));

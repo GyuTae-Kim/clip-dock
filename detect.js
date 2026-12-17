@@ -322,6 +322,45 @@
     return [...videoNodes].find(video => video.isConnected && (video.currentSrc || video.src) === url);
   }
 
+  function canSeekTo(video, time) {
+    const ranges = video.seekable;
+    for (let index = 0; index < ranges.length; index++) {
+      if (ranges.start(index) <= time && time <= ranges.end(index)) return true;
+    }
+    return false;
+  }
+
+  function takePlaybackControl(video) {
+    const position = video.currentTime;
+    const wasPaused = video.paused;
+    const muteDuringScan = !wasPaused && !video.muted;
+    let target = position;
+    let active = true;
+    const input = event => { if (event.isTrusted) active = false; };
+    const seeking = () => { if (Math.abs(video.currentTime - target) > 0.24) active = false; };
+    video.addEventListener('seeking', seeking);
+    video.addEventListener('pointerdown', input, true);
+    video.addEventListener('keydown', input, true);
+    if (muteDuringScan) video.muted = true;
+    return {
+      get active() { return active; },
+      seek(time) {
+        target = time;
+        video.currentTime = time;
+      },
+      restore(sameVideo) {
+        video.removeEventListener('seeking', seeking);
+        video.removeEventListener('pointerdown', input, true);
+        video.removeEventListener('keydown', input, true);
+        if (muteDuringScan) video.muted = false;
+        if (!sameVideo || !active || (video.seeking && Math.abs(video.currentTime - target) > 0.24)) return;
+        video.currentTime = position;
+        if (wasPaused && !video.paused) video.pause();
+        if (!wasPaused && video.paused) void video.play().catch(() => {});
+      },
+    };
+  }
+
   async function collectVideo(url, signal, write, onProgress) {
     const video = selectedVideo(url);
     const stillSelected = () => video?.isConnected && (video.currentSrc || video.src) === url;
@@ -340,6 +379,10 @@
     let ack = false;
     let lastCovered = 0;
     let lastProgress = performance.now();
+    const seekOffsets = [0.16, 0.4, 0.8];
+    let nextSeek = lastProgress + 1800;
+    let seekAttempts = 0;
+    let playbackControl;
     try {
       for (;;) {
         checkVideo();
@@ -354,7 +397,7 @@
         }
         if (data?.state !== 'waiting') throw new Error(problems[data?.state] || problems.source);
         const { duration, covered, parts } = data;
-        onProgress({ duration, covered });
+        onProgress({ duration, covered, seeking: playbackControl?.active === true });
         if (parts?.length) {
           if (!Array.isArray(parts) || parts.some(({ blob }) => !(blob instanceof Blob) || !blob.size)) {
             throw new Error(problems.format);
@@ -366,14 +409,29 @@
         if (covered > lastCovered + 0.1) {
           lastCovered = covered;
           lastProgress = performance.now();
+          nextSeek = lastProgress + (playbackControl ? 350 : 1800);
+          seekAttempts = 0;
         }
-        const idle = performance.now() - lastProgress;
-        if (idle > 15_000) break;
+        const now = performance.now();
+        if (now - lastProgress > 15_000) break;
+        if (!ack && playbackControl?.active !== false && (playbackControl || !video.seeking) &&
+            Number.isFinite(duration) && covered + 0.24 < duration &&
+            now >= nextSeek && seekAttempts < seekOffsets.length) {
+          const time = Math.min(duration - 0.05, covered + seekOffsets[seekAttempts++]);
+          nextSeek = now + 2500;
+          if (canSeekTo(video, time)) {
+            playbackControl ??= takePlaybackControl(video);
+            playbackControl.seek(time);
+          }
+        }
         if (!ack) await nextBufferUpdate(signal);
       }
-      throw new Error(t('buffer_passive') + ' (CD-140-BUFFER-PASSIVE)');
+      throw new Error(playbackControl?.active
+        ? t('buffer_gap') + ' (CD-140-BUFFER-GAP)'
+        : t('buffer_passive') + ' (CD-140-BUFFER-PASSIVE)');
     } finally {
       window.postMessage({ signal: 'clip-dock-buffer-stop', token: session, url, session }, '*');
+      playbackControl?.restore(stillSelected());
     }
   }
 

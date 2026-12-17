@@ -7,6 +7,7 @@
   "no_matching_videos": {"message": "Aucune vidéo ne correspond à votre recherche."},
   "starting_download": {"message": "Démarrage du téléchargement…"},
   "download_tab_opened": {"message": "L’onglet de téléchargement est ouvert."},
+  "view_download_job": {"message": "Voir le téléchargement"},
   "current_tab": {"message": "Onglet actif"},
   "file": {"message": "Fichier"},
   "combine_segments": {"message": "Assembler les segments"},

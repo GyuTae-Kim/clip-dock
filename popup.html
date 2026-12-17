@@ -25,6 +25,10 @@
     <input id="search" class="search" type="search" autocomplete="off" aria-controls="media-list"
            data-i18n-label="search_videos" data-i18n-placeholder="search_videos" hidden>
     <p id="notice" class="notice" role="status" hidden></p>
+    <div id="download-status" class="notice download-status" hidden>
+      <p id="download-status-text" role="status"></p>
+      <button id="view-download-job" class="link-button" type="button" data-i18n="view_download_job" hidden></button>
+    </div>
     <ul id="media-list" class="media-list" aria-labelledby="videos-heading"></ul>
     <p id="empty" class="empty" role="status" data-i18n="finding_videos"></p>
     <button id="diagnostics" class="diagnostics" type="button" data-i18n="copy_detection_diagnostics" hidden></button>

@@ -6,6 +6,7 @@ const queues = new Map();
 const privateContext = chrome.extension.inIncognitoContext;
 const scope = privateContext ? 'private-' : '';
 const prefix = scope + 'media-tab-';
+const jobPrefix = scope + 'latest-job-';
 const extensionOrigin = chrome.runtime.getURL('');
 const requestFilter = { urls: ['http://*/*', 'https://*/*'] };
 
@@ -34,12 +35,24 @@ function reportError(error) {
   console.warn('Clip Dock', error.message);
 }
 
+async function updateLatestJob(tabId, update) {
+  return inQueue(jobPrefix + tabId, async key => {
+    const previous = (await chrome.storage.session.get(key))[key];
+    const next = update(previous);
+    if (next === previous) return;
+    if (next) await chrome.storage.session.set({ [key]: next });
+    else await chrome.storage.session.remove(key);
+  });
+}
+
 chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId }) => {
   if (frameId !== 0) return;
   inTab(tabId, key => chrome.storage.session.remove(key)).catch(reportError);
+  updateLatestJob(tabId, () => null).catch(reportError);
 });
 chrome.tabs.onRemoved.addListener(tabId => {
   inTab(tabId, key => chrome.storage.session.remove(key)).catch(reportError);
+  updateLatestJob(tabId, () => null).catch(reportError);
 });
 chrome.webRequest.onHeadersReceived.addListener(details => {
   if (details.tabId < 0 || details.method !== 'GET' ||
@@ -65,6 +78,7 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
   if (!info && !fragment) return;
   inTab(details.tabId, async key => {
     const state = await readState(key);
+    if (state.copyDocuments?.includes(details.documentId)) return;
     if (fragment) {
       if (state.sawFragments) return;
       state.sawFragments = true;
@@ -250,75 +264,38 @@ async function streamAlternatives(tabId, blob, items) {
 async function openJob(tabId, title, data) {
   const id = crypto.randomUUID();
   const key = scope + 'job-' + id;
-  await chrome.storage.session.set({ [key]: { title: title.slice(0, 200), ...data, automatic: !data.configure } });
+  const automatic = !data.configure;
+  await chrome.storage.session.set({ [key]: { title: title.slice(0, 200), ...data, automatic, sourceTabId: tabId } });
   let jobTab;
   try {
     const source = await chrome.tabs.get(tabId);
     if (source.incognito !== privateContext) throw new Error(t('download_wrong_context'));
-    jobTab = await chrome.tabs.create({ url: 'about:blank', windowId: source.windowId, index: source.index + 1 });
+    jobTab = await chrome.tabs.create({
+      url: 'about:blank', windowId: source.windowId, index: source.index + 1, active: !automatic,
+    });
     if (jobTab.incognito !== privateContext) throw new Error(t('job_wrong_context'));
     await chrome.storage.session.set({ [scope + 'job-tab-' + jobTab.id]: id });
+    if (automatic) await updateLatestJob(tabId, () => ({ id, tabId: jobTab.id, status: 'saving' }));
     await chrome.tabs.update(jobTab.id, { url: chrome.runtime.getURL('job.html#' + id) });
   } catch (error) {
     if (jobTab) await chrome.tabs.remove(jobTab.id).catch(() => {});
     await chrome.storage.session.remove(key);
+    if (automatic) await updateLatestJob(tabId, latest => latest?.id === id ? null : latest);
     throw error;
   }
 }
 
-async function closePlaybackCopy(id) {
-  const key = scope + 'copy-' + id;
-  const copy = (await chrome.storage.session.get(key))[key];
-  if (!copy) return;
-  await chrome.storage.session.remove(key);
-  const tab = await chrome.tabs.get(copy.tabId).catch(() => null);
-  if (tab?.incognito !== privateContext) return;
-  const expected = new URL(copy.url);
-  const actual = httpUrl(tab.pendingUrl || tab.url);
-  if (tab.url === 'about:blank' || actual?.origin === expected.origin && actual.pathname === expected.pathname) {
-    await chrome.tabs.remove(tab.id).catch(() => {});
-  }
-}
-
-async function openPlaybackCopy(id, playback, jobTabId, embedded) {
-  await closePlaybackCopy(id);
-  const source = await chrome.tabs.get(playback.tabId);
-  const owner = await chrome.tabs.get(jobTabId);
-  const url = httpUrl(playback.pageUrl);
-  if (!url || httpUrl(source.url)?.href !== url.href ||
-      source.incognito !== privateContext || owner.incognito !== privateContext) {
-    throw new Error(t('open_playback_wrong_context'));
-  }
-  const frameUrl = embedded && !playback.topFrame ? httpUrl(playback.frameUrl) : null;
-  const directFrame = frameUrl?.origin === url.origin;
-  const destination = directFrame ? playback.frameUrl : playback.pageUrl;
-  const tab = await chrome.tabs.create({ url: 'about:blank', windowId: source.windowId, active: false });
-  const key = scope + 'copy-' + id;
-  try {
-    if (tab.incognito !== privateContext) throw new Error(t('playback_tab_wrong_context'));
-    await chrome.storage.session.set({ [key]: { tabId: tab.id, url: destination } });
-    await chrome.tabs.get(jobTabId);
-    await chrome.tabs.update(tab.id, { muted: true, url: destination });
-    return { tabId: tab.id, directFrame };
-  } catch (error) {
-    await chrome.storage.session.remove(key);
-    await chrome.tabs.remove(tab.id).catch(() => {});
-    throw error;
-  }
-}
-
-async function focusPlaybackCopy(id, jobTabId, activate) {
-  const key = scope + 'copy-' + id;
-  const copy = (await chrome.storage.session.get(key))[key];
-  if (!copy) return { activated: false };
-  const [tab, owner] = await Promise.all([chrome.tabs.get(copy.tabId), chrome.tabs.get(jobTabId)]);
-  if (tab.incognito !== privateContext || owner.incognito !== privateContext || tab.windowId !== owner.windowId) {
-    return { activated: false };
-  }
-  const [selected] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
-  if (selected?.id !== (activate ? owner.id : tab.id)) return { activated: false };
-  await chrome.tabs.update(activate ? tab.id : owner.id, { active: true });
-  return { activated: activate };
+async function updateJobStatus(id, job, tabId, { status, detail }) {
+  if (!job.automatic || !Number.isInteger(job.sourceTabId)) return {};
+  if (!['saving', 'complete', 'failed', 'canceled'].includes(status)) throw new Error(t('request_failed'));
+  const safeDetail = status === 'failed' && typeof detail === 'string' ? detail.slice(0, 500) : '';
+  const complete = status === 'complete';
+  const tab = complete ? await chrome.tabs.get(tabId).catch(() => null) : null;
+  const open = tab && (tab.pendingUrl || tab.url) === chrome.runtime.getURL('job.html#' + id);
+  await updateLatestJob(job.sourceTabId, latest => latest?.id === id
+    ? { ...latest, status, detail: safeDetail, tabId: complete && !(open && tab.active) ? null : latest.tabId } : latest);
+  if (open && !tab.active) await chrome.tabs.remove(tabId).catch(() => {});
+  return {};
 }
 
 async function dispatch(message, sender) {
@@ -326,9 +303,18 @@ async function dispatch(message, sender) {
     await storeFrame(message, sender);
     return {};
   }
+  if (message.type === 'copy-frame' && sender.frameId > 0 && sender.documentId && sender.tab?.incognito === privateContext) {
+    await inTab(sender.tab.id, async key => {
+      const state = await readState(key);
+      state.copyDocuments = [...(state.copyDocuments || []).slice(-23), sender.documentId];
+      state.network = state.network.filter(item => item.documentId !== sender.documentId);
+      await writeState(key, state);
+    });
+    return {};
+  }
   if (!sender.url?.startsWith(extensionOrigin)) throw new Error(t('request_failed'));
   if (sender.tab && sender.tab.incognito !== privateContext) throw new Error(t('use_source_context'));
-  if (['get-job', 'open-copy', 'focus-copy', 'close-copy'].includes(message.type)) {
+  if (message.type === 'get-job' || message.type === 'job-status') {
     const id = message.id;
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) {
       throw new Error(t('reopen_from_video_tab'));
@@ -343,13 +329,10 @@ async function dispatch(message, sender) {
         return { ...job, autoStart };
       }
       const owner = scope + 'job-tab-' + sender.tab?.id;
-      if ((await chrome.storage.session.get(owner))[owner] !== id || !job.playback) {
+      if ((await chrome.storage.session.get(owner))[owner] !== id) {
         throw new Error(t('download_tab_missing'));
       }
-      if (message.type === 'open-copy') return openPlaybackCopy(id, job.playback, sender.tab.id, message.embedded === true);
-      if (message.type === 'focus-copy') return focusPlaybackCopy(id, sender.tab.id, message.activate === true);
-      await closePlaybackCopy(id);
-      return {};
+      return updateJobStatus(id, job, sender.tab.id, message);
     });
   }
   const tabId = message.tabId;
@@ -357,6 +340,16 @@ async function dispatch(message, sender) {
   const tab = await chrome.tabs.get(tabId);
   if (tab.incognito !== privateContext) throw new Error(t('use_source_context'));
   const page = httpUrl(tab.url);
+  const latestKey = jobPrefix + tabId;
+  if (message.type === 'view-download-job') {
+    const latest = (await chrome.storage.session.get(latestKey))[latestKey];
+    const jobTab = Number.isInteger(latest?.tabId) ? await chrome.tabs.get(latest.tabId).catch(() => null) : null;
+    const expected = latest && chrome.runtime.getURL('job.html#' + latest.id);
+    if (jobTab?.incognito !== privateContext || jobTab.windowId !== tab.windowId ||
+        (jobTab.pendingUrl || jobTab.url) !== expected) throw new Error(t('download_tab_missing'));
+    await chrome.tabs.update(jobTab.id, { active: true });
+    return {};
+  }
   if (isYouTubeUrl(page)) {
     if (message.type === 'list' || message.type === 'rescan') {
       return { site: page.hostname, supported: false, youtube: true, items: [] };
@@ -386,6 +379,7 @@ async function dispatch(message, sender) {
       protected: frames.some(frame => frame.protected),
       hasPlayer: frames.some(frame => frame.hasPlayer),
       sourceIssue: state.sourceIssue,
+      download: (await chrome.storage.session.get(latestKey))[latestKey],
       items: groupMedia(items, state.frames).map(({ url, label, hostname, kind, ext, width, height, size, documentId, group, filename }) =>
         ({ id: url, label, hostname, kind, ext, width, height, size, documentId, group, filename })),
     };
@@ -412,7 +406,7 @@ async function dispatch(message, sender) {
     const alternatives = await streamAlternatives(tabId, item, candidates(current, title));
     const tracks = validReplay(result.tracks);
     const playback = result.buffered ? {
-      tabId, target, url: item.url, pageUrl: tab.url, frameUrl: result.frameUrl, video: result.video, topFrame: item.frameId === 0,
+      tabId, target, frameId: item.frameId, url: item.url, video: result.video,
     } : null;
     if (!alternatives.length && !tracks && !playback) {
       const details = {
@@ -426,22 +420,29 @@ async function dispatch(message, sender) {
       throw new Error(t('diagnostic_message', message, 'CD-' + version + '-' + code + '-' + frame + Number(current.sawFragments)));
     }
     await openJob(tabId, title, { url: tab.url, kind: 'blob', alternatives, tracks, playback });
-    return { notice: t('collecting_segments') };
+    return { background: true };
   }
   if (message.configure === true) {
     await openJob(tabId, title, { url: item.url, kind: item.kind, configure: true });
     return { notice: t('download_options_opened') };
   }
   await openJob(tabId, title, { url: item.url, kind: item.kind });
-  return { notice: t('collecting_segments') };
+  return { background: true };
 }
 
 chrome.tabs.onRemoved.addListener(async tabId => {
   const tabKey = scope + 'job-tab-' + tabId;
   const id = (await chrome.storage.session.get(tabKey))[tabKey];
   if (!id) return;
-  await chrome.storage.session.remove([tabKey, scope + 'job-' + id]);
-  await closePlaybackCopy(id);
+  const jobKey = scope + 'job-' + id;
+  const job = (await chrome.storage.session.get(jobKey))[jobKey];
+  await chrome.storage.session.remove([tabKey, jobKey]);
+  if (job?.automatic && Number.isInteger(job.sourceTabId)) {
+    await updateLatestJob(job.sourceTabId, latest => {
+      if (latest?.id !== id) return latest;
+      return latest.status === 'complete' ? { ...latest, tabId: null } : null;
+    }).catch(reportError);
+  }
   const root = await navigator.storage.getDirectory();
   const temporaryFiles = [
     ['buffer-parts-' + id, true], ['tracks-' + id, true], ['download-' + id + '.mp4', false],

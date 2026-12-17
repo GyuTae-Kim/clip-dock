@@ -205,7 +205,7 @@
         ready: capture?.state === 'ready',
       }, '*');
     } else if (data.signal === 'clip-dock-buffer-request') {
-      const result = source ? clipDockMseBuffer.snapshot(source, declaredDurations.get(source), data.session, data.ack)
+      const result = source ? clipDockMseBuffer.snapshot(source, declaredDurations.get(source), data.session, data.ack, data.discard === true)
         : { state: 'source' };
       window.postMessage({ signal: 'clip-dock-buffer-result', token: data.token, ...result }, '*');
     } else if (data.signal === 'clip-dock-buffer-stop' && source) {

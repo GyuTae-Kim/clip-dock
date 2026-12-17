@@ -9,6 +9,8 @@
   const observedResources = new Set();
   const encryptedVideos = new WeakSet();
   const replayVideos = new WeakSet();
+  const startingCopies = new WeakSet();
+  const copyName = window.frameElement?.getAttribute('data-clip-dock-copy') === window.name ? window.name : '';
   const resourcePattern = /\.(?:m3u8|mpd|mp4|m4v|webm|mov|ogv|mkv|avi|mpg|mpeg|flv)(?:[?#]|$)/i;
   let reportTimer;
   let lastSignature = '';
@@ -28,7 +30,10 @@
   }
 
   function inspect(node) {
-    if (node instanceof HTMLVideoElement) videoNodes.add(node);
+    if (node instanceof HTMLVideoElement) {
+      if (copyName) node.muted = true;
+      videoNodes.add(node);
+    }
     const root = (node instanceof HTMLElement && chrome.dom?.openOrClosedShadowRoot(node)) || node.shadowRoot;
     if (root && !observedRoots.has(root)) watch(root);
   }
@@ -66,6 +71,7 @@
   async function report() {
     clearTimeout(reportTimer);
     reportTimer = undefined;
+    if (copyName) return;
     const videos = [];
     for (const video of videoNodes) {
       if (!video.isConnected) {
@@ -129,6 +135,7 @@
     scheduleReport();
   });
   watch(document);
+  if (copyName) chrome.runtime.sendMessage({ type: 'copy-frame' }).catch(() => {});
   new PerformanceObserver(list => {
     for (const entry of list.getEntries()) {
       if (entry.name.length <= 4096 && ['fetch', 'xmlhttprequest'].includes(entry.initiatorType)) {
@@ -166,6 +173,7 @@
         return true;
       }
       if (message.type === 'identify-copy') {
+        if (!copyName || copyName !== message.name) return;
         identifyCopy(message.video).then(respond, () => respond(null));
         return true;
       }
@@ -180,8 +188,32 @@
   });
 
   chrome.runtime.onConnect.addListener(port => {
-    if (port.name !== 'buffered-video' || port.sender?.id !== chrome.runtime.id ||
-        !port.sender.url?.startsWith(chrome.runtime.getURL('job.html'))) return;
+    if (port.sender?.id !== chrome.runtime.id || !port.sender.url?.startsWith(chrome.runtime.getURL('job.html'))) return;
+    if (port.name === 'playback-copy') {
+      port.onMessage.addListener(function mount({ url, name }) {
+        port.onMessage.removeListener(mount);
+        const video = selectedVideo(url);
+        if (copyName || !video || isProtected(video) || !/^https?:$/.test(location.protocol) ||
+            typeof name !== 'string' || !/^clip-dock-[0-9a-f-]{36}$/.test(name)) {
+          port.disconnect();
+          return;
+        }
+        const frame = document.createElement('iframe');
+        frame.name = name;
+        frame.setAttribute('data-clip-dock-copy', name);
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+        frame.setAttribute('aria-hidden', 'true');
+        frame.tabIndex = -1;
+        frame.inert = true;
+        // Keep the media frame laid out in the visible tab so Chrome starts loading it.
+        frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;border:0';
+        frame.src = location.href;
+        port.onDisconnect.addListener(() => frame.remove());
+        document.documentElement.append(frame);
+      });
+      return;
+    }
+    if (port.name !== 'buffered-video') return;
     const controller = new AbortController();
     const disconnect = () => controller.abort();
     port.onDisconnect.addListener(disconnect);
@@ -275,8 +307,6 @@
     return {
       id: video.id,
       poster: video.poster,
-      height: video.videoHeight,
-      width: video.videoWidth,
       duration: Number.isFinite(video.duration) ? video.duration : 0,
     };
   }
@@ -288,24 +318,25 @@
           !(video.currentSrc || video.src || video.querySelector('source[src]'))) return false;
       if (expected.id && expected.id !== video.id) return false;
       if (expected.poster && video.poster && expected.poster !== video.poster) return false;
-      if (expected.duration && Number.isFinite(video.duration) &&
-          Math.abs(expected.duration - video.duration) > Math.max(0.5, expected.duration * 0.005)) return false;
-      return !expected.width || !video.videoWidth || expected.width === video.videoWidth;
+      return !expected.duration || !Number.isFinite(video.duration) ||
+        Math.abs(expected.duration - video.duration) <= Math.max(0.5, expected.duration * 0.005);
     });
     if (matches.length !== 1) return null;
     const video = matches[0];
-    if (!replayVideos.has(video)) {
-      replayVideos.add(video);
-      video.muted = true;
-      video.play().catch(() => {});
+    video.muted = true;
+    video.preload = 'auto';
+    if (video.paused && !startingCopies.has(video)) {
+      startingCopies.add(video);
+      video.play().catch(() => {}).finally(() => startingCopies.delete(video));
     }
 
     const url = video.currentSrc || video.src;
     // Wait for metadata before assigning a background player to the download.
-    if (isProtected(video) || !url.startsWith('blob:') || video.readyState < HTMLMediaElement.HAVE_METADATA ||
-        (expected.height && video.videoHeight !== expected.height)) return null;
+    if (isProtected(video) || !url.startsWith('blob:') || video.readyState < HTMLMediaElement.HAVE_METADATA) return null;
     const result = await frameResult('replay', url);
-    return result?.buffered ? { url } : null;
+    if (!result?.buffered || !video.isConnected || selectedVideo(url) !== video || isProtected(video)) return null;
+    replayVideos.add(video);
+    return { url };
   }
 
   async function collectVideo(url, controls, signal, write, onProgress) {
@@ -338,7 +369,7 @@
     try {
       for (;;) {
         checkVideo();
-        const data = await frameResult('buffer', url, signal, { session, ack });
+        const data = await frameResult('buffer', url, signal, { session, ack, discard: maySeek });
         checkVideo();
         ack = false;
         if (data?.state === 'ready') {
@@ -457,7 +488,7 @@
       if (!video.isConnected || (video.currentSrc || video.src) !== url || isProtected(video)) {
         throw new Error(t('player_file_unavailable'));
       }
-      return { stream: true, ...replay, video: signature(video), frameUrl: location.href };
+      return { stream: true, ...replay, video: signature(video) };
     }
     response.body?.cancel().catch(() => {});
     const mime = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();

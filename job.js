@@ -40,6 +40,11 @@ function state(status, detail = '', progress = null, tone = '') {
   else ui.progress.value = Number(progress);
 }
 
+async function reportDownload(status, detail) {
+  if (!job?.automatic) return;
+  await chrome.runtime.sendMessage({ type: 'job-status', id, status, detail }).catch(() => {});
+}
+
 function qualityLabel(height, bandwidth) {
   return [height ? height + 'p' : t('original_quality'), bandwidth ? (bandwidth / 1e6).toFixed(2) + ' Mbps' : ''].filter(Boolean).join(' · ');
 }
@@ -168,6 +173,7 @@ async function prepare() {
   ui.options.hidden = true;
   ui['output-settings'].hidden = true;
   state(t('loading_playlist'), t('checking_segments'));
+  void reportDownload('saving');
   try {
     const request = requestFor(controller.signal);
     let kind = job.kind;
@@ -199,6 +205,7 @@ async function prepare() {
   } catch (error) {
     state(t('playlist_open_failed'), error.message, false, 'error');
     ui.retry.hidden = false;
+    await reportDownload('failed', error.message);
     return false;
   }
 }
@@ -267,6 +274,7 @@ async function saveTracks(file, video, audio) {
 async function save() {
   if ((!profile && !preparedFilename) || saving) return;
   saving = true;
+  void reportDownload('saving');
   ui.save.disabled = true;
   ui.retry.hidden = true;
   ui.downloads.hidden = true;
@@ -293,6 +301,8 @@ async function save() {
   segmentRequests = new Set();
   if (!preparedFilename) state(t('receiving_segments'), t('keep_download_tab_open'));
   let canceled = false;
+  let result = 'complete';
+  let problem;
   const cancel = () => {
     canceled = true;
     ui.cancel.disabled = true;
@@ -349,6 +359,8 @@ async function save() {
     state(t('save_complete'), filename, 1, 'success');
     ui.downloads.hidden = false;
   } catch (error) {
+    result = canceled ? 'canceled' : 'failed';
+    problem = error.message;
     if (preparedFilename && error.name !== 'NotFoundError') {
       state(t('mp4_ready_retry'), canceled ? filename : error.message, false, 'ready');
       ui.retry.textContent = t('save_prepared_mp4');
@@ -379,6 +391,7 @@ async function save() {
     ui.save.disabled = Boolean(preparedFilename) || controller.signal.aborted;
     saving = false;
   }
+  await reportDownload(result, problem);
 }
 
 ui.quality.addEventListener('change', updateAudio);
@@ -391,7 +404,7 @@ ui.pause.addEventListener('click', () => {
 ui.downloads.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
 ui.retry.addEventListener('click', async () => {
   if (preparedFilename) return save();
-  if (await prepare() && job.kind === 'blob') await save();
+  if (await prepare() && (job.automatic || job.kind === 'blob')) await save();
 });
 try {
   const response = await chrome.runtime.sendMessage({ type: 'get-job', id });

@@ -7,6 +7,7 @@
   "no_matching_videos": {"message": "未找到匹配的视频。"},
   "starting_download": {"message": "正在开始下载…"},
   "download_tab_opened": {"message": "已打开下载标签页。"},
+  "view_download_job": {"message": "查看下载"},
   "current_tab": {"message": "当前标签页"},
   "file": {"message": "文件"},
   "combine_segments": {"message": "合并分片"},

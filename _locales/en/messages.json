@@ -7,6 +7,7 @@
   "no_matching_videos": {"message": "No videos match your search."},
   "starting_download": {"message": "Starting download…"},
   "download_tab_opened": {"message": "The download tab is open."},
+  "view_download_job": {"message": "View download"},
   "current_tab": {"message": "Current tab"},
   "file": {"message": "File"},
   "combine_segments": {"message": "Merge segments"},

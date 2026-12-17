@@ -8,9 +8,6 @@
   const mediaPieces = new Map();
   const observedResources = new Set();
   const encryptedVideos = new WeakSet();
-  const replayVideos = new WeakSet();
-  const startingCopies = new WeakSet();
-  const copyName = window.frameElement?.getAttribute('data-clip-dock-copy') === window.name ? window.name : '';
   const resourcePattern = /\.(?:m3u8|mpd|mp4|m4v|webm|mov|ogv|mkv|avi|mpg|mpeg|flv)(?:[?#]|$)/i;
   let reportTimer;
   let lastSignature = '';
@@ -30,10 +27,7 @@
   }
 
   function inspect(node) {
-    if (node instanceof HTMLVideoElement) {
-      if (copyName) node.muted = true;
-      videoNodes.add(node);
-    }
+    if (node instanceof HTMLVideoElement) videoNodes.add(node);
     const root = (node instanceof HTMLElement && chrome.dom?.openOrClosedShadowRoot(node)) || node.shadowRoot;
     if (root && !observedRoots.has(root)) watch(root);
   }
@@ -71,7 +65,6 @@
   async function report() {
     clearTimeout(reportTimer);
     reportTimer = undefined;
-    if (copyName) return;
     const videos = [];
     for (const video of videoNodes) {
       if (!video.isConnected) {
@@ -135,7 +128,6 @@
     scheduleReport();
   });
   watch(document);
-  if (copyName) chrome.runtime.sendMessage({ type: 'copy-frame' }).catch(() => {});
   new PerformanceObserver(list => {
     for (const entry of list.getEntries()) {
       if (entry.name.length <= 4096 && ['fetch', 'xmlhttprequest'].includes(entry.initiatorType)) {
@@ -162,28 +154,6 @@
       respond({ items: thumbnails(message.items) });
       return false;
     }
-    if (sender.url?.startsWith(chrome.runtime.getURL('job.html'))) {
-      if (message.type === 'buffer-status') {
-        const video = selectedVideo(message.url);
-        if (!video || isProtected(video)) {
-          respond({ ready: false });
-          return false;
-        }
-        frameResult('replay', message.url).then(result => respond({ ready: result?.ready === true }));
-        return true;
-      }
-      if (message.type === 'identify-copy') {
-        (async () => {
-          if (copyName && copyName === message.name) return identifyCopy(message.video);
-          if (!message.jobId) return null;
-          const verification = await chrome.runtime.sendMessage({
-            type: 'verify-playback-window', id: message.jobId, name: message.name,
-          });
-          return verification?.owned ? identifyCopy(message.video) : null;
-        })().then(respond, () => respond(null));
-        return true;
-      }
-    }
     if (message.type === 'save-blob') {
       saveBlob(message).then(
         result => respond({ ok: true, ...result }),
@@ -193,30 +163,73 @@
     }
   });
 
+  function serveSourceFetch(port) {
+    const controller = new AbortController();
+    let reader;
+    let remaining;
+    let started = false;
+    let reading = false;
+    port.onDisconnect.addListener(() => {
+      controller.abort();
+      void reader?.cancel().catch(() => {});
+    });
+    port.onMessage.addListener(async message => {
+      try {
+        if (message.type === 'open' && !started) {
+          started = true;
+          const url = new URL(message.url);
+          const { method, range } = message;
+          if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+              !['GET', 'HEAD'].includes(method) || (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range))) {
+            port.postMessage({ type: 'error' });
+            return;
+          }
+          const response = await fetch(url.href, {
+            method, headers: range ? { Range: range } : {},
+            credentials: 'include', signal: controller.signal,
+          });
+          reader = response.ok ? response.body?.getReader() : null;
+          if (!reader) void response.body?.cancel().catch(() => {});
+          const headers = ['content-type', 'content-length', 'content-encoding', 'content-range',
+            'accept-ranges', 'retry-after'].flatMap(name => {
+            const value = response.headers.get(name);
+            return value === null ? [] : [[name, value]];
+          });
+          port.postMessage({
+            type: 'response', url: response.url, status: response.status,
+            headers, body: Boolean(reader),
+          });
+        } else if (message.type === 'read' && reader && !reading) {
+          reading = true;
+          if (!remaining?.byteLength) {
+            const { value, done } = await reader.read();
+            if (done) {
+              port.postMessage({ type: 'end' });
+              return;
+            }
+            remaining = value;
+          }
+          const chunk = remaining.subarray(0, 256 * 1024);
+          remaining = remaining.subarray(chunk.byteLength);
+          // Send bounded chunks over both JSON and structured-clone extension messaging.
+          let bytes = '';
+          for (let offset = 0; offset < chunk.length; offset += 8192) {
+            bytes += String.fromCharCode(...chunk.subarray(offset, offset + 8192));
+          }
+          port.postMessage({ type: 'data', bytes: btoa(bytes) });
+        }
+      } catch {
+        if (!controller.signal.aborted) port.postMessage({ type: 'error' });
+      } finally {
+        reading = false;
+      }
+    });
+  }
+
   chrome.runtime.onConnect.addListener(port => {
     if (port.sender?.id !== chrome.runtime.id || !port.sender.url?.startsWith(chrome.runtime.getURL('job.html'))) return;
-    if (port.name === 'playback-copy') {
-      port.onMessage.addListener(function mount({ url, name }) {
-        port.onMessage.removeListener(mount);
-        const video = selectedVideo(url);
-        if (copyName || !video || isProtected(video) || !/^https?:$/.test(location.protocol) ||
-            typeof name !== 'string' || !/^clip-dock-[0-9a-f-]{36}$/.test(name)) {
-          port.disconnect();
-          return;
-        }
-        const frame = document.createElement('iframe');
-        frame.name = name;
-        frame.setAttribute('data-clip-dock-copy', name);
-        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-        frame.setAttribute('aria-hidden', 'true');
-        frame.tabIndex = -1;
-        frame.inert = true;
-        // Keep the media frame laid out in the visible tab so Chrome starts loading it.
-        frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;border:0';
-        frame.src = location.href;
-        port.onDisconnect.addListener(() => frame.remove());
-        document.documentElement.append(frame);
-      });
+    if (port.name === 'source-fetch') {
+      serveSourceFetch(port);
       return;
     }
     if (port.name !== 'buffered-video') return;
@@ -256,15 +269,11 @@
           }
         });
       }
-      collectVideo(message.url, message.controls === true, controller.signal, write, progress => {
+      collectVideo(message.url, controller.signal, write, progress => {
         if (!controller.signal.aborted) port.postMessage({ type: 'progress', ...progress });
       }).then(
         result => { if (!controller.signal.aborted) port.postMessage({ type: 'ready', ...result }); },
-        error => {
-          if (!controller.signal.aborted) port.postMessage({
-            type: 'error', message: error.message, retryable: error.retryable === true,
-          });
-        },
+        error => { if (!controller.signal.aborted) port.postMessage({ type: 'error', message: error.message }); },
       ).catch(() => {});
     }
     port.onMessage.addListener(start);
@@ -313,49 +322,8 @@
     return [...videoNodes].find(video => video.isConnected && (video.currentSrc || video.src) === url);
   }
 
-  function signature(video) {
-    return {
-      id: video.id,
-      poster: video.poster,
-      duration: Number.isFinite(video.duration) ? video.duration : 0,
-    };
-  }
-
-  async function identifyCopy(expected) {
-    if (!expected) return null;
-    const matches = [...videoNodes].filter(video => {
-      if (!video.isConnected || video.srcObject || isProtected(video) ||
-          !(video.currentSrc || video.src || video.querySelector('source[src]'))) return false;
-      return !expected.duration || !Number.isFinite(video.duration) ||
-        Math.abs(expected.duration - video.duration) <= Math.max(0.5, expected.duration * 0.005);
-    });
-    const matchingId = matches.filter(video => expected.id && video.id === expected.id);
-    const matchingPoster = matches.filter(video => expected.poster && video.poster === expected.poster);
-    const candidates = matchingId.length ? matchingId : matchingPoster.length ? matchingPoster : matches;
-    if (candidates.length !== 1) return null;
-    const video = candidates[0];
-    const identified = matchingId.includes(video) || matchingPoster.includes(video);
-    if (!identified && !expected.duration && (expected.id || expected.poster)) return null;
-    video.muted = true;
-    video.preload = 'auto';
-    if (video.paused && !startingCopies.has(video)) {
-      startingCopies.add(video);
-      video.play().catch(() => {}).finally(() => startingCopies.delete(video));
-    }
-
-    const url = video.currentSrc || video.src;
-    // Wait for metadata before assigning a background player to the download.
-    if (isProtected(video) || !url.startsWith('blob:') || video.readyState < HTMLMediaElement.HAVE_METADATA) return null;
-    if (!identified && expected.duration && !Number.isFinite(video.duration)) return null;
-    const result = await frameResult('replay', url);
-    if (!result?.buffered || !video.isConnected || selectedVideo(url) !== video || isProtected(video)) return null;
-    replayVideos.add(video);
-    return { url };
-  }
-
-  async function collectVideo(url, controls, signal, write, onProgress) {
+  async function collectVideo(url, signal, write, onProgress) {
     const video = selectedVideo(url);
-    const maySeek = controls && replayVideos.has(video);
     const stillSelected = () => video?.isConnected && (video.currentSrc || video.src) === url;
     const checkVideo = () => {
       if (!stillSelected()) throw new Error(t('player_changed'));
@@ -370,20 +338,12 @@
     };
     const session = crypto.getRandomValues(new Uint32Array(4)).join('-');
     let ack = false;
-    let lastSeek = -Infinity;
     let lastCovered = 0;
     let lastProgress = performance.now();
-    let refilledAt = -Infinity;
-
-    function seek(time) {
-      lastSeek = time;
-      video.currentTime = time;
-    }
-
     try {
       for (;;) {
         checkVideo();
-        const data = await frameResult('buffer', url, signal, { session, ack, discard: maySeek });
+        const data = await frameResult('buffer', url, signal, { session, ack });
         checkVideo();
         ack = false;
         if (data?.state === 'ready') {
@@ -393,7 +353,7 @@
           return { duration: data.duration, tracks: data.tracks };
         }
         if (data?.state !== 'waiting') throw new Error(problems[data?.state] || problems.source);
-        const { duration, covered, canSeek, dropped, parts } = data;
+        const { duration, covered, parts } = data;
         onProgress({ duration, covered });
         if (parts?.length) {
           if (!Array.isArray(parts) || parts.some(({ blob }) => !(blob instanceof Blob) || !blob.size)) {
@@ -409,26 +369,9 @@
         }
         const idle = performance.now() - lastProgress;
         if (idle > 15_000) break;
-        if (!ack && maySeek && canSeek && Number.isFinite(duration) && Number.isFinite(covered) && duration > 0.25) {
-          const time = Math.min(duration - 0.05, covered + 0.16);
-          if (time > lastSeek + 0.1) seek(time);
-          else if (dropped && idle > 2000 && covered > refilledAt + 0.1 && covered + 0.24 < duration) {
-            refilledAt = covered;
-            const refill = await frameResult('refill', url, signal, { session, from: covered }, 1800);
-            checkVideo();
-            if (refill?.changed) {
-              seek(Math.min(duration - 0.05, covered + 0.21));
-              lastProgress = performance.now();
-            }
-          }
-        }
         if (!ack) await nextBufferUpdate(signal);
       }
-      const error = new Error(maySeek
-        ? t('buffer_gap') + ' (CD-140-BUFFER-GAP)'
-        : t('buffer_passive') + ' (CD-140-BUFFER-PASSIVE)');
-      error.retryable = maySeek;
-      throw error;
+      throw new Error(t('buffer_passive') + ' (CD-140-BUFFER-PASSIVE)');
     } finally {
       window.postMessage({ signal: 'clip-dock-buffer-stop', token: session, url, session }, '*');
     }
@@ -504,7 +447,7 @@
       if (!video.isConnected || (video.currentSrc || video.src) !== url || isProtected(video)) {
         throw new Error(t('player_file_unavailable'));
       }
-      return { stream: true, ...replay, video: signature(video) };
+      return { stream: true, ...replay, duration: Number.isFinite(video.duration) ? video.duration : 0 };
     }
     response.body?.cancel().catch(() => {});
     const mime = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();

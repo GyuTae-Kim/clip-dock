@@ -202,19 +202,13 @@
       window.postMessage({
         signal: 'clip-dock-replay-result', token: data.token, ...replayPlan(source),
         buffered: ['ready', 'waiting'].includes(capture?.state),
-        ready: capture?.state === 'ready',
       }, '*');
     } else if (data.signal === 'clip-dock-buffer-request') {
-      const result = source ? clipDockMseBuffer.snapshot(source, declaredDurations.get(source), data.session, data.ack, data.discard === true)
+      const result = source ? clipDockMseBuffer.snapshot(source, declaredDurations.get(source), data.session, data.ack)
         : { state: 'source' };
       window.postMessage({ signal: 'clip-dock-buffer-result', token: data.token, ...result }, '*');
     } else if (data.signal === 'clip-dock-buffer-stop' && source) {
       clipDockMseBuffer.stop(source, data.session);
-    } else if (data.signal === 'clip-dock-refill-request' && source && Number.isFinite(data.from)) {
-      clipDockMseBuffer.refill(source, data.session, data.from).then(
-        changed => window.postMessage({ signal: 'clip-dock-refill-result', token: data.token, changed }, '*'),
-        () => window.postMessage({ signal: 'clip-dock-refill-result', token: data.token, changed: false }, '*'),
-      );
     }
   });
 })();

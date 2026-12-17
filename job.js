@@ -21,6 +21,7 @@ let controller;
 let hls;
 let profile;
 let inputKind;
+let streamSource;
 let saving = false;
 let preparedFilename = '';
 let transfer;
@@ -72,19 +73,18 @@ function updateAudio() {
   void updateEstimate();
 }
 
+async function trackDuration(track) {
+  const [end, start] = await Promise.all([track.getDurationFromMetadata(), track.getFirstTimestamp()]);
+  return end - start;
+}
+
 async function updateEstimate() {
   if (!job.configure || !profile) return;
   const video = selectedVideo();
   const audio = audioChoices()[Number(ui.audio.value)];
   const revision = ++estimateRevision;
   ui.estimate.hidden = true;
-  let duration = profile.duration;
-  if (!duration && video.track) {
-    const [end, start] = await Promise.all([
-      video.track.getDurationFromMetadata(), video.track.getFirstTimestamp(),
-    ]).catch(() => []);
-    duration = end - start;
-  }
+  const duration = profile.duration || (video.track && await trackDuration(video.track).catch(() => 0));
   if (revision !== estimateRevision || !Number.isFinite(duration) || duration <= 0) return;
   const seconds = Math.round(duration);
   const clock = [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60];
@@ -104,10 +104,10 @@ async function updateEstimate() {
   ui.estimate.hidden = false;
 }
 
-function requestFor(signal) {
+function requestFor(signal, source = streamSource) {
   return makeFetch(signal, (address, range) => {
     if (saving) segmentRequests.add(address + '\n' + (range || ''));
-  }, () => transfer);
+  }, () => transfer, source);
 }
 
 function toggleTransfer(paused, reason) {
@@ -116,12 +116,12 @@ function toggleTransfer(paused, reason) {
   ui['transfer-note'].hidden = !paused;
 }
 
-async function primaryStream(alternatives, request) {
+async function primaryStream(alternatives, signal) {
   if (alternatives.length === 1) return alternatives[0];
   if (!alternatives.length) throw new Error(t('no_player_playlist'));
   if (alternatives.length > 12) throw new Error(t('ambiguous_playlist'));
   const resolved = await Promise.allSettled(alternatives.map(async stream =>
-    stream.kind === 'hls' ? { ...stream, ...await describeHls(stream.url, request) } : stream));
+    stream.kind === 'hls' ? { ...stream, ...await describeHls(stream.url, requestFor(signal, stream.source ?? job.source)) } : stream));
   const choices = resolved.filter(result => result.status === 'fulfilled').map(result => result.value);
   const children = new Set(choices.flatMap(choice => [...(choice.children || [])]));
   const roots = choices.filter(choice => !children.has(choice.url) && !children.has(choice.loaded?.url));
@@ -163,6 +163,7 @@ async function prepare() {
   hls?.dispose();
   hls = undefined;
   profile = undefined;
+  streamSource = job.source;
   estimateRevision++;
   controller = new AbortController();
   ui.save.disabled = true;
@@ -175,22 +176,31 @@ async function prepare() {
   state(t('loading_playlist'), t('checking_segments'));
   void reportDownload('saving');
   try {
-    const request = requestFor(controller.signal);
     let kind = job.kind;
     if (job.kind === 'blob') {
       try {
-        const source = await primaryStream(job.alternatives, request);
-        profile = await openProfile(source, request);
+        const source = await primaryStream(job.alternatives, controller.signal);
+        streamSource = source.source ?? job.source;
+        profile = await openProfile(source, requestFor(controller.signal));
+        if (!source.linked && job.expectedDuration > 0) {
+          const track = profile.video[0].track;
+          const duration = profile.duration || (track && await trackDuration(track).catch(() => 0));
+          if (Number.isFinite(duration) && duration > 0 &&
+              Math.abs(duration - job.expectedDuration) > Math.max(0.6, job.expectedDuration * 0.005)) {
+            throw new Error(t('video_duration_mismatch'));
+          }
+        }
         kind = source.kind;
       } catch (error) {
         if (error instanceof YouTubeDownloadError || (!job.tracks && !job.playback)) throw error;
         hls?.dispose();
         hls = undefined;
+        streamSource = job.source;
         profile = job.tracks ? replayProfile() : { video: [{}], audio: [] };
         kind = job.tracks ? 'mse' : 'buffer';
       }
     } else {
-      profile = await openProfile(job, request);
+      profile = await openProfile(job, requestFor(controller.signal));
     }
     inputKind = kind;
     ui.kind.textContent = kind === 'mse' || kind === 'buffer' ? t('player_segments') : kind.toUpperCase();
@@ -213,20 +223,17 @@ async function prepare() {
 async function saveHls(file, video, audio) {
   const signal = controller.signal;
   const tracks = [video, audio].filter(Boolean).map(({ track }) => ({ track, offset: 0 }));
-  const [end, first] = await Promise.all([
-    video.track.getDurationFromMetadata(), video.track.getFirstTimestamp(),
-  ]);
-  const duration = end > first ? end - first : 0;
+  const duration = await trackDuration(video.track);
   let lastUpdate = 0;
   await writeMovie(tracks, file, signal, time => {
     if (performance.now() - lastUpdate < 200) return;
     lastUpdate = performance.now();
     state(t('combining_mp4'), t('segment_requests', segmentRequests.size),
-      duration ? Math.min(0.99, Math.max(0, time / duration)) : null);
+      duration > 0 ? Math.min(0.99, Math.max(0, time / duration)) : null);
   });
 }
 
-async function saveTracks(file, video, audio) {
+async function saveTracks(file, video, audio, source = streamSource) {
   const root = await navigator.storage.getDirectory();
   const prefix = 'tracks-' + id;
   await navigator.locks.request(prefix, async () => {
@@ -240,7 +247,7 @@ async function saveTracks(file, video, audio) {
     const total = video.segments.length + (audio?.segments.length || 0);
     const pendingTracks = new AbortController();
     const trackSignal = AbortSignal.any([signal, pendingTracks.signal]);
-    const request = requestFor(trackSignal);
+    const request = requestFor(trackSignal, source);
     let received = 0;
     let failed;
     const onSegment = () => {
@@ -337,7 +344,7 @@ async function save() {
         if (job.tracks && inputKind !== 'mse') {
           const replay = replayProfile();
           try {
-            await saveTracks(target, replay.video[0], replay.audio[0]);
+            await saveTracks(target, replay.video[0], replay.audio[0], job.source);
             return;
           } catch (replayError) {
             if (replayError instanceof YouTubeDownloadError || !job.playback || controller.signal.aborted) throw replayError;

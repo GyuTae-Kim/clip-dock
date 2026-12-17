@@ -105,7 +105,7 @@ const clipDockMseBuffer = (() => {
     if (!/^(?:video|audio)\/(?:mp4|webm)$/.test(mime)) return;
     const track = {
       mime, parts: new Map(), sent: new Set(), init: null, offset: null, coverage: [], deferred: [],
-      tail: null, pending: null, state: null, dropped: false, serial: 0, revision: 0,
+      tail: null, pending: null, state: null, serial: 0, revision: 0,
       reading: 0, queue: Promise.resolve(),
     };
     tracks.set(buffer, track);
@@ -137,7 +137,7 @@ const clipDockMseBuffer = (() => {
         track.tail = result.tail;
         track.serial = result.serial;
         for (const [key, blob] of result.parts) {
-          if (!track.parts.has(key) && !track.sent.has(key)) track.parts.set(key, blob);
+          if (!track.parts.has(key)) track.parts.set(key, blob);
         }
         if (track.tail) track.deferred.push(...added);
         else {
@@ -215,7 +215,7 @@ const clipDockMseBuffer = (() => {
     return { init, serial, tail, parts };
   }
 
-  function snapshot(source, declared, session, ack, discard) {
+  function snapshot(source, declared, session, ack) {
     const selected = [...source.sourceBuffers].map(buffer => tracks.get(buffer)).filter(Boolean);
     if (!selected.length) return { state: 'unavailable' };
     const video = selected.filter(track => track.mime.startsWith('video/'));
@@ -226,20 +226,19 @@ const clipDockMseBuffer = (() => {
     if (problem) return { state: problem.state };
 
     const duration = source.readyState === 'ended' ? source.duration : declared;
-    const canSeek = picked.every(track => track.mime.endsWith('/mp4'));
     const covered = Math.min(...picked.map(track => {
       const range = track.coverage[0];
       return range?.[0] <= gap ? range[1] : 0;
     }));
-    const partsReady = picked.every(track => (track.parts.size || track.sent.size) && !track.tail && !track.reading && !track.pending &&
+    const partsReady = picked.every(track => track.parts.size && !track.tail && !track.reading && !track.pending &&
       (track.mime.endsWith('/webm') || track.init));
     const complete = Number.isFinite(duration) && partsReady && covered + 0.24 >= duration;
-    const fields = { duration, covered, canSeek, dropped: picked.some(track => track.dropped) };
+    const fields = { duration, covered };
     if (!session) return { state: complete ? 'ready' : 'waiting' };
 
     let job = jobs.get(source);
     if (!job) {
-      job = { session, pending: [], initialized: new Set(), picked, discard };
+      job = { session, pending: [], initialized: new Set(), picked };
       jobs.set(source, job);
     }
     if (job.session !== session) return { state: 'busy' };
@@ -249,10 +248,7 @@ const clipDockMseBuffer = (() => {
     if (ack) {
       for (const { track, key } of job.pending) {
         if (key === null) job.initialized.add(track);
-        else {
-          track.sent.add(key);
-          if (job.discard) track.parts.delete(key);
-        }
+        else track.sent.add(key);
       }
       job.pending = [];
     }
@@ -284,49 +280,10 @@ const clipDockMseBuffer = (() => {
     const job = jobs.get(source);
     if (!job || job.session !== session) return;
     jobs.delete(source);
-    for (const track of job.picked) {
-      if (!track.sent.size) continue;
-      track.sent.clear();
-      if (!job.discard) continue;
-      track.revision++;
-      track.parts.clear();
-      track.coverage = [];
-      track.deferred = [];
-      track.tail = null;
-      track.pending = null;
-      track.dropped = true;
-    }
+    for (const track of job.picked) track.sent.clear();
   }
 
-  async function refill(source, session, from) {
-    if (jobs.get(source)?.session !== session || source.readyState !== 'open') return false;
-    const candidates = [...source.sourceBuffers].filter(buffer =>
-      tracks.get(buffer)?.mime.endsWith('/mp4') && !buffer.updating);
-    const removed = await Promise.all(candidates.map(async buffer => {
-      const range = rangesOf(buffer.buffered).find(([a, b]) => a <= from + gap && b > from + 0.24);
-      if (!range) return false;
-      await new Promise((resolve, reject) => {
-        const finish = error => {
-          clearTimeout(timer);
-          buffer.removeEventListener('updateend', done);
-          if (error) reject(error);
-          else resolve();
-        };
-        const done = () => finish();
-        const timer = setTimeout(done, 1100);
-        buffer.addEventListener('updateend', done, { once: true });
-        try {
-          buffer.remove(Math.max(0, from), range[1]);
-        } catch (error) {
-          finish(error);
-        }
-      });
-      return true;
-    }));
-    return removed.some(Boolean);
-  }
-
-  return { add, append, snapshot, stop, refill, change: buffer => {
+  return { add, append, snapshot, stop, change: buffer => {
     const track = tracks.get(buffer);
     if (track) empty(track, 'format');
   } };

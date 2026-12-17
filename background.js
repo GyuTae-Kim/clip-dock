@@ -78,7 +78,6 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
   if (!info && !fragment) return;
   inTab(details.tabId, async key => {
     const state = await readState(key);
-    if (state.copyDocuments?.includes(details.documentId)) return;
     if (fragment) {
       if (state.sawFragments) return;
       state.sawFragments = true;
@@ -240,10 +239,19 @@ function validReplay(tracks) {
   return tracks;
 }
 
-async function streamAlternatives(tabId, blob, items) {
+function sourceFrame(tabId, item) {
+  return item.documentId ? { tabId, target: { documentId: item.documentId } } : null;
+}
+
+async function streamAlternatives(tabId, blob, items, frames) {
   const sameFrame = item => item.frameId === blob.frameId &&
     (!blob.documentId || !item.documentId || item.documentId === blob.documentId);
-  const streams = items.filter(item => item.kind === 'hls' || item.kind === 'dash');
+  const grouped = groupMedia(items, frames);
+  const group = grouped.find(item => item.url === blob.url)?.group;
+  const streams = grouped.filter(item => item.kind === 'hls' || item.kind === 'dash');
+  const selection = ({ url, kind, documentId }) => ({ url, kind, source: sourceFrame(tabId, { documentId }) });
+  const linked = streams.filter(item => item.group === group && sameFrame(item));
+  if (linked.length) return linked.map(item => ({ ...selection(item), linked: true }));
   const blobs = items.filter(item => item.kind === 'blob');
   if (blobs.filter(sameFrame).length !== 1) return [];
   let eligible = streams.filter(sameFrame);
@@ -258,7 +266,7 @@ async function streamAlternatives(tabId, blob, items) {
     eligible = streams.filter(item => ancestors.has(item.frameId));
     if (eligible.length !== 1) return [];
   }
-  return eligible.map(({ url, kind }) => ({ url, kind }));
+  return eligible.map(selection);
 }
 
 async function openJob(tabId, title, data) {
@@ -298,73 +306,14 @@ async function updateJobStatus(id, job, tabId, { status, detail }) {
   return {};
 }
 
-async function closePlaybackWindow(id) {
-  const key = scope + 'playback-window-' + id;
-  const { [key]: helper } = await chrome.storage.session.get(key);
-  if (!helper) return;
-  await chrome.storage.session.remove(key);
-  const tab = await chrome.tabs.get(helper.tabId).catch(() => null);
-  if (tab?.incognito === privateContext && tab.windowId === helper.windowId) {
-    // Removing the owned tab closes its window if it still contains only that tab.
-    await chrome.tabs.remove(tab.id).catch(() => {});
-  }
-}
-
-async function openPlaybackWindow(id, job, jobTabId) {
-  const source = job.playback && await chrome.tabs.get(job.playback.tabId).catch(() => null);
-  const url = httpUrl(job.url);
-  if (!source || source.incognito !== privateContext || !url || isYouTubeUrl(url) ||
-      source.url !== job.url) throw new Error(t('open_playback_wrong_context'));
-  await closePlaybackWindow(id);
-  const helperWindow = await chrome.windows.create({
-    url: 'about:blank', type: 'popup', focused: false, incognito: privateContext,
-  });
-  try {
-    if (!Number.isInteger(helperWindow?.id) || helperWindow.incognito !== privateContext) {
-      throw new Error(t('playback_tab_wrong_context'));
-    }
-    const [tab] = helperWindow.tabs?.length ? helperWindow.tabs : await chrome.tabs.query({ windowId: helperWindow.id });
-    if (!Number.isInteger(tab?.id) || tab.incognito !== privateContext) throw new Error(t('playback_tab_wrong_context'));
-    const name = 'clip-dock-' + crypto.randomUUID();
-    const key = scope + 'playback-window-' + id;
-    await chrome.storage.session.set({ [key]: { windowId: helperWindow.id, tabId: tab.id, name, url: url.href } });
-    await chrome.tabs.get(jobTabId);
-    await chrome.tabs.update(tab.id, { muted: true });
-    await chrome.tabs.update(tab.id, { url: job.url });
-    return { tabId: tab.id, name };
-  } catch (error) {
-    await chrome.storage.session.remove(scope + 'playback-window-' + id);
-    if (Number.isInteger(helperWindow?.id)) await chrome.windows.remove(helperWindow.id).catch(() => {});
-    throw error;
-  }
-}
-
 async function dispatch(message, sender) {
   if (message.type === 'frame-scan' && sender.tab?.id !== undefined) {
     await storeFrame(message, sender);
     return {};
   }
-  if (message.type === 'copy-frame' && sender.frameId > 0 && sender.documentId && sender.tab?.incognito === privateContext) {
-    await inTab(sender.tab.id, async key => {
-      const state = await readState(key);
-      state.copyDocuments = [...(state.copyDocuments || []).slice(-23), sender.documentId];
-      state.network = state.network.filter(item => item.documentId !== sender.documentId);
-      await writeState(key, state);
-    });
-    return {};
-  }
-  if (message.type === 'verify-playback-window' && sender.tab?.incognito === privateContext &&
-      typeof message.id === 'string' && /^[0-9a-f-]{36}$/.test(message.id)) {
-    const key = scope + 'playback-window-' + message.id;
-    const { [key]: helper } = await chrome.storage.session.get(key);
-    const current = httpUrl(sender.tab.url);
-    const expected = helper && httpUrl(helper.url);
-    return { owned: helper?.tabId === sender.tab.id && helper.windowId === sender.tab.windowId &&
-      helper.name === message.name && current?.origin === expected?.origin && current?.pathname === expected?.pathname };
-  }
   if (!sender.url?.startsWith(extensionOrigin)) throw new Error(t('request_failed'));
   if (sender.tab && sender.tab.incognito !== privateContext) throw new Error(t('use_source_context'));
-  if (['get-job', 'job-status', 'open-playback-window', 'close-playback-window'].includes(message.type)) {
+  if (message.type === 'get-job' || message.type === 'job-status') {
     const id = message.id;
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) {
       throw new Error(t('reopen_from_video_tab'));
@@ -381,11 +330,6 @@ async function dispatch(message, sender) {
       const owner = scope + 'job-tab-' + sender.tab?.id;
       if ((await chrome.storage.session.get(owner))[owner] !== id) {
         throw new Error(t('download_tab_missing'));
-      }
-      if (message.type === 'open-playback-window') return openPlaybackWindow(id, job, sender.tab.id);
-      if (message.type === 'close-playback-window') {
-        await closePlaybackWindow(id);
-        return {};
       }
       return updateJobStatus(id, job, sender.tab.id, message);
     });
@@ -458,10 +402,10 @@ async function dispatch(message, sender) {
     if (!result.stream) return { notice: t('added_download') };
 
     const current = await inTab(tabId, readState);
-    const alternatives = await streamAlternatives(tabId, item, candidates(current, title));
+    const alternatives = await streamAlternatives(tabId, item, candidates(current, title), current.frames);
     const tracks = validReplay(result.tracks);
     const playback = result.buffered ? {
-      tabId, target, frameId: item.frameId, url: item.url, video: result.video,
+      tabId, target, url: item.url,
     } : null;
     if (!alternatives.length && !tracks && !playback) {
       const details = {
@@ -474,14 +418,17 @@ async function dispatch(message, sender) {
       const frame = item.frameId === 0 ? 'T' : 'I';
       throw new Error(t('diagnostic_message', message, 'CD-' + version + '-' + code + '-' + frame + Number(current.sawFragments)));
     }
-    await openJob(tabId, title, { url: tab.url, kind: 'blob', alternatives, tracks, playback });
+    await openJob(tabId, title, {
+      url: tab.url, kind: 'blob', alternatives, tracks, playback,
+      source: sourceFrame(tabId, item), expectedDuration: result.duration,
+    });
     return { background: true };
   }
   if (message.configure === true) {
-    await openJob(tabId, title, { url: item.url, kind: item.kind, configure: true });
+    await openJob(tabId, title, { url: item.url, kind: item.kind, source: sourceFrame(tabId, item), configure: true });
     return { notice: t('download_options_opened') };
   }
-  await openJob(tabId, title, { url: item.url, kind: item.kind });
+  await openJob(tabId, title, { url: item.url, kind: item.kind, source: sourceFrame(tabId, item) });
   return { background: true };
 }
 
@@ -498,7 +445,6 @@ chrome.tabs.onRemoved.addListener(async tabId => {
       return latest.status === 'complete' ? { ...latest, tabId: null } : null;
     }).catch(reportError);
   }
-  await closePlaybackWindow(id).catch(reportError);
   const root = await navigator.storage.getDirectory();
   const temporaryFiles = [
     ['buffer-parts-' + id, true], ['tracks-' + id, true], ['download-' + id + '.mp4', false],

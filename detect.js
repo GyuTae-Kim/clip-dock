@@ -173,8 +173,14 @@
         return true;
       }
       if (message.type === 'identify-copy') {
-        if (!copyName || copyName !== message.name) return;
-        identifyCopy(message.video).then(respond, () => respond(null));
+        (async () => {
+          if (copyName && copyName === message.name) return identifyCopy(message.video);
+          if (!message.jobId) return null;
+          const verification = await chrome.runtime.sendMessage({
+            type: 'verify-playback-window', id: message.jobId, name: message.name,
+          });
+          return verification?.owned ? identifyCopy(message.video) : null;
+        })().then(respond, () => respond(null));
         return true;
       }
     }
@@ -254,7 +260,11 @@
         if (!controller.signal.aborted) port.postMessage({ type: 'progress', ...progress });
       }).then(
         result => { if (!controller.signal.aborted) port.postMessage({ type: 'ready', ...result }); },
-        error => { if (!controller.signal.aborted) port.postMessage({ type: 'error', message: error.message }); },
+        error => {
+          if (!controller.signal.aborted) port.postMessage({
+            type: 'error', message: error.message, retryable: error.retryable === true,
+          });
+        },
       ).catch(() => {});
     }
     port.onMessage.addListener(start);
@@ -316,13 +326,16 @@
     const matches = [...videoNodes].filter(video => {
       if (!video.isConnected || video.srcObject || isProtected(video) ||
           !(video.currentSrc || video.src || video.querySelector('source[src]'))) return false;
-      if (expected.id && expected.id !== video.id) return false;
-      if (expected.poster && video.poster && expected.poster !== video.poster) return false;
       return !expected.duration || !Number.isFinite(video.duration) ||
         Math.abs(expected.duration - video.duration) <= Math.max(0.5, expected.duration * 0.005);
     });
-    if (matches.length !== 1) return null;
-    const video = matches[0];
+    const matchingId = matches.filter(video => expected.id && video.id === expected.id);
+    const matchingPoster = matches.filter(video => expected.poster && video.poster === expected.poster);
+    const candidates = matchingId.length ? matchingId : matchingPoster.length ? matchingPoster : matches;
+    if (candidates.length !== 1) return null;
+    const video = candidates[0];
+    const identified = matchingId.includes(video) || matchingPoster.includes(video);
+    if (!identified && !expected.duration && (expected.id || expected.poster)) return null;
     video.muted = true;
     video.preload = 'auto';
     if (video.paused && !startingCopies.has(video)) {
@@ -333,6 +346,7 @@
     const url = video.currentSrc || video.src;
     // Wait for metadata before assigning a background player to the download.
     if (isProtected(video) || !url.startsWith('blob:') || video.readyState < HTMLMediaElement.HAVE_METADATA) return null;
+    if (!identified && expected.duration && !Number.isFinite(video.duration)) return null;
     const result = await frameResult('replay', url);
     if (!result?.buffered || !video.isConnected || selectedVideo(url) !== video || isProtected(video)) return null;
     replayVideos.add(video);
@@ -410,9 +424,11 @@
         }
         if (!ack) await nextBufferUpdate(signal);
       }
-      throw new Error(maySeek
+      const error = new Error(maySeek
         ? t('buffer_gap') + ' (CD-140-BUFFER-GAP)'
         : t('buffer_passive') + ' (CD-140-BUFFER-PASSIVE)');
+      error.retryable = maySeek;
+      throw error;
     } finally {
       window.postMessage({ signal: 'clip-dock-buffer-stop', token: session, url, session }, '*');
     }

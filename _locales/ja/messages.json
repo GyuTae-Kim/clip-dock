@@ -7,6 +7,7 @@
   "no_matching_videos": {"message": "検索条件に一致する動画がありません。"},
   "starting_download": {"message": "ダウンロードを開始しています…"},
   "download_tab_opened": {"message": "ダウンロードタブを開きました。"},
+  "view_download_job": {"message": "ダウンロード状況を表示"},
   "current_tab": {"message": "現在のタブ"},
   "file": {"message": "ファイル"},
   "combine_segments": {"message": "セグメントを結合"},

@@ -7,6 +7,7 @@
   "no_matching_videos": {"message": "找不到符合搜尋條件的影片。"},
   "starting_download": {"message": "正在開始下載…"},
   "download_tab_opened": {"message": "已開啟下載分頁。"},
+  "view_download_job": {"message": "查看下載"},
   "current_tab": {"message": "目前分頁"},
   "file": {"message": "檔案"},
   "combine_segments": {"message": "合併片段"},

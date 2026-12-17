@@ -1,7 +1,6 @@
 import { t } from './i18n.js';
 import { BlobSource, Input, MATROSKA, MP4 } from './vendor/mediabunny.min.mjs';
 import { writeMovie } from './mux.js';
-import { httpUrl } from './media.js';
 
 function collect(playback, signal, onProgress, onParts) {
   return new Promise((resolve, reject) => {
@@ -45,57 +44,47 @@ function collect(playback, signal, onProgress, onParts) {
   });
 }
 
-async function playbackCopy(id, tabId, original, directFrame, signal) {
-  const expected = httpUrl(original.frameUrl);
-  const start = performance.now();
-  const deadline = start + 12_000;
-  let wakeRequested = false;
+async function playbackCopy(original, name, signal) {
+  const { tabId, frameId } = original;
+  const deadline = performance.now() + 12_000;
   while (performance.now() < deadline) {
     signal.throwIfAborted();
     const frames = await chrome.webNavigation.getAllFrames({ tabId });
-    const candidates = (frames || []).filter(frame => {
-      if (original.topFrame || directFrame) return frame.frameId === 0;
-      if (frame.frameId === 0) return false;
-      const url = httpUrl(frame.url);
-      return url && expected ? url.origin === expected.origin && url.pathname === expected.pathname
-        : frame.url === original.frameUrl;
-    });
-    if (candidates.length === 1) {
-      const { frameId, documentId } = candidates[0];
-      const target = documentId ? { documentId } : { frameId };
-      const result = await chrome.tabs.sendMessage(tabId, { type: 'identify-copy', video: original.video }, target).catch(() => null);
+    const parent = frames?.find(frame => frame.frameId === frameId);
+    if (!parent || original.target.documentId && parent.documentId !== original.target.documentId) return null;
+    for (const frame of frames) {
+      if (frame.parentFrameId !== frameId || frame.url !== parent.url) continue;
+      const target = frame.documentId ? { documentId: frame.documentId } : { frameId: frame.frameId };
+      const result = await chrome.tabs.sendMessage(tabId, { type: 'identify-copy', video: original.video, name }, target).catch(() => null);
       if (result?.url?.startsWith('blob:')) return { tabId, target, url: result.url, controls: true };
-    }
-    if (!wakeRequested && performance.now() - start > 2400) {
-      wakeRequested = true;
-      await chrome.runtime.sendMessage({ type: 'focus-copy', id, activate: true }).catch(() => {});
     }
     await new Promise(resolve => setTimeout(resolve, 350));
   }
   return null;
 }
 
-async function collectWithoutMovingOriginal(id, playback, signal, onProgress, onParts) {
+async function collectWithoutMovingOriginal(playback, signal, onProgress, onParts) {
   const state = await chrome.tabs.sendMessage(playback.tabId, {
     type: 'buffer-status', url: playback.url,
   }, playback.target).catch(() => null);
   if (state?.ready) return collect(playback, signal, onProgress, onParts);
 
-  const embedded = !playback.topFrame && httpUrl(playback.frameUrl)?.origin === httpUrl(playback.pageUrl)?.origin;
-  for (const direct of embedded ? [true, false] : [false]) {
-    signal.throwIfAborted();
-    const result = await chrome.runtime.sendMessage({ type: 'open-copy', id, embedded: direct });
-    if (!result?.ok || !Number.isInteger(result.tabId)) break;
-    try {
-      const copy = await playbackCopy(id, result.tabId, playback, result.directFrame, signal);
-      if (copy) {
-        await chrome.runtime.sendMessage({ type: 'focus-copy', id, activate: false }).catch(() => {});
-        return await collect(copy, signal, onProgress, onParts);
-      }
-    } finally {
-      await chrome.runtime.sendMessage({ type: 'focus-copy', id, activate: false }).catch(() => {});
-      await chrome.runtime.sendMessage({ type: 'close-copy', id }).catch(() => {});
-    }
+  signal.throwIfAborted();
+  const name = 'clip-dock-' + crypto.randomUUID();
+  const port = chrome.tabs.connect(playback.tabId, { name: 'playback-copy', ...playback.target });
+  const disconnected = new AbortController();
+  port.onDisconnect.addListener(() => {
+    chrome.runtime.lastError;
+    disconnected.abort();
+  });
+  try {
+    port.postMessage({ url: playback.url, name });
+    const copy = await playbackCopy(playback, name, AbortSignal.any([signal, disconnected.signal]));
+    if (copy) return await collect(copy, signal, onProgress, onParts);
+  } catch (error) {
+    if (!disconnected.signal.aborted) throw error;
+  } finally {
+    port.disconnect();
   }
 
   signal.throwIfAborted();
@@ -130,7 +119,7 @@ export async function saveBuffered(id, playback, file, signal, onProgress, onWri
       }
     }
     try {
-      const { duration, tracks } = await collectWithoutMovingOriginal(id, playback, signal, onProgress, writeParts);
+      const { duration, tracks } = await collectWithoutMovingOriginal(playback, signal, onProgress, writeParts);
       if (!Number.isFinite(duration) || duration <= 0 || !Array.isArray(tracks) ||
           tracks.length < 1 || tracks.length > 2 || tracks.length !== stored.size) {
         throw new Error(t('buffer_empty') + ' (CD-132-BUFFER-TRANSFER)');

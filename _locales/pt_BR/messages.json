@@ -7,6 +7,7 @@
   "no_matching_videos": {"message": "Nenhum vídeo corresponde à sua busca."},
   "starting_download": {"message": "Iniciando o download…"},
   "download_tab_opened": {"message": "A guia de download foi aberta."},
+  "view_download_job": {"message": "Ver download"},
   "current_tab": {"message": "Aba atual"},
   "file": {"message": "Arquivo"},
   "combine_segments": {"message": "Unir segmentos"},

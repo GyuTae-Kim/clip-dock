@@ -215,7 +215,7 @@ const clipDockMseBuffer = (() => {
     return { init, serial, tail, parts };
   }
 
-  function snapshot(source, declared, session, ack) {
+  function snapshot(source, declared, session, ack, discard) {
     const selected = [...source.sourceBuffers].map(buffer => tracks.get(buffer)).filter(Boolean);
     if (!selected.length) return { state: 'unavailable' };
     const video = selected.filter(track => track.mime.startsWith('video/'));
@@ -239,7 +239,7 @@ const clipDockMseBuffer = (() => {
 
     let job = jobs.get(source);
     if (!job) {
-      job = { session, pending: [], initialized: new Set(), picked };
+      job = { session, pending: [], initialized: new Set(), picked, discard };
       jobs.set(source, job);
     }
     if (job.session !== session) return { state: 'busy' };
@@ -251,7 +251,7 @@ const clipDockMseBuffer = (() => {
         if (key === null) job.initialized.add(track);
         else {
           track.sent.add(key);
-          track.parts.delete(key);
+          if (job.discard) track.parts.delete(key);
         }
       }
       job.pending = [];
@@ -265,6 +265,7 @@ const clipDockMseBuffer = (() => {
         }
         for (const [key, blob] of track.parts) {
           if (size >= batchSize) break;
+          if (track.sent.has(key)) continue;
           job.pending.push({ track, index, key, blob });
           size += blob.size;
         }
@@ -285,9 +286,10 @@ const clipDockMseBuffer = (() => {
     jobs.delete(source);
     for (const track of job.picked) {
       if (!track.sent.size) continue;
+      track.sent.clear();
+      if (!job.discard) continue;
       track.revision++;
       track.parts.clear();
-      track.sent.clear();
       track.coverage = [];
       track.deferred = [];
       track.tail = null;

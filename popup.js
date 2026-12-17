@@ -6,6 +6,7 @@ if (document.documentElement.lang === 'ko') {
 }
 
 const elements = Object.fromEntries(['site', 'count', 'media-list', 'empty', 'notice', 'protected', 'search',
+  'download-status', 'download-status-text', 'view-download-job',
   'rescan', 'downloads', 'diagnostics', 'media-row', 'preview', 'preview-image', 'preview-title',
   'file-options', 'file-options-form', 'file-name', 'close-file-options']
   .map(id => [id, document.getElementById(id)]));
@@ -69,6 +70,18 @@ function showNotice(text, tone = '') {
   elements.notice.dataset.tone = tone;
 }
 
+function showDownload(download) {
+  const panel = elements['download-status'];
+  panel.hidden = !download;
+  if (!download) return;
+  const { status, detail, tabId } = download;
+  const text = status === 'complete' ? t('save_complete') : status === 'failed' ? detail || t('save_failed') :
+    status === 'canceled' ? t('save_canceled') : t('collecting_segments');
+  if (elements['download-status-text'].textContent !== text) elements['download-status-text'].textContent = text;
+  panel.dataset.tone = status === 'failed' ? 'error' : '';
+  elements['view-download-job'].hidden = !Number.isInteger(tabId);
+}
+
 function updateSaveButton(row) {
   row.save.setAttribute('aria-disabled', String(Boolean(pendingDownload)));
   row.options.setAttribute('aria-disabled', String(Boolean(pendingDownload)));
@@ -83,7 +96,12 @@ async function startDownload(row, options = {}) {
   try {
     const result = await chrome.runtime.sendMessage({ type: 'download', tabId: tab.id, id: row.id, ...options });
     if (!result?.ok) throw new Error(result?.error || t('open_download_failed'));
-    showNotice(result.notice || t('download_tab_opened'), 'success');
+    if (result.background) {
+      showNotice('');
+      await refresh('list');
+    } else {
+      showNotice(result.notice || t('download_tab_opened'), 'success');
+    }
   } catch (error) {
     showNotice(error.message, 'error');
   } finally {
@@ -211,6 +229,7 @@ function render(next) {
   if (lastRender === signature) return;
   lastRender = signature;
   data = next;
+  showDownload(next.download);
   elements.site.textContent = next.site || t('current_tab');
   elements.site.title = elements.site.textContent;
   elements.rescan.disabled = next.youtube === true;
@@ -295,6 +314,15 @@ elements.search.addEventListener('input', () => {
   void loadThumbnails();
 });
 elements.downloads.addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
+elements['view-download-job'].addEventListener('click', async () => {
+  try {
+    const result = await chrome.runtime.sendMessage({ type: 'view-download-job', tabId: tab.id });
+    if (!result?.ok) throw new Error(result?.error || t('download_tab_missing'));
+  } catch (error) {
+    showNotice(error.message, 'error');
+    void refresh('list');
+  }
+});
 elements['file-options-form'].addEventListener('submit', event => {
   event.preventDefault();
   const row = configuringFile;
